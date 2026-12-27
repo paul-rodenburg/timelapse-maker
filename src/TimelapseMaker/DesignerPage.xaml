@@ -1,0 +1,179 @@
+<UserControl x:Class="TimelapseMaker.DesignerPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:canvas="using:Microsoft.Graphics.Canvas.UI.Xaml">
+    <Grid Padding="22,16" RowSpacing="12" ColumnSpacing="12" RowDefinitions="Auto,*,Auto" ColumnDefinitions="*,340">
+        <Grid Grid.ColumnSpan="2" ColumnDefinitions="*,Auto" ColumnSpacing="16">
+            <StackPanel Spacing="4">
+                <TextBlock Text="{x:Bind L.DesignerTitle}" Style="{StaticResource TitleTextBlockStyle}" />
+                <TextBlock Text="{x:Bind L.DesignerHelp}" Style="{StaticResource SettingDescription}" />
+            </StackPanel>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <Button Content="{x:Bind L.Cancel}" MinWidth="96" Click="OnCancel" />
+                <Button Content="{x:Bind L.Done}" MinWidth="96" Style="{StaticResource AccentButtonStyle}" Click="OnDone" />
+            </StackPanel>
+        </Grid>
+        <Grid Grid.Row="1" Style="{StaticResource Card}">
+            <canvas:CanvasControl x:Name="Canvas" IsTabStop="True" UseSystemFocusVisuals="True" AutomationProperties.Name="{x:Bind L.DesignerCanvas}"
+                                  PointerPressed="OnPointerPressed" PointerMoved="OnPointerMoved" PointerReleased="OnPointerReleased"
+                                  PointerCaptureLost="OnPointerReleased" PointerExited="OnPointerExited" KeyDown="OnCanvasKey" />
+        </Grid>
+        <Grid Grid.Row="2" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+            <Button Style="{StaticResource SubtleButtonStyle}" Click="OnPrevious" AutomationProperties.Name="{x:Bind L.Previous}" ToolTipService.ToolTip="{x:Bind L.Previous}">
+                <FontIcon Glyph="&#xE76B;" FontSize="16" />
+            </Button>
+            <TextBlock x:Name="PhotoText" Grid.Column="1" Style="{StaticResource Secondary}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+            <Button Grid.Column="2" Style="{StaticResource SubtleButtonStyle}" Click="OnNext" AutomationProperties.Name="{x:Bind L.Next}" ToolTipService.ToolTip="{x:Bind L.Next}">
+                <FontIcon Glyph="&#xE76C;" FontSize="16" />
+            </Button>
+        </Grid>
+        <ScrollViewer Grid.Row="1" Grid.RowSpan="2" Grid.Column="1" Padding="0,0,12,0">
+            <StackPanel Spacing="8">
+                    <Expander Header="{x:Bind L.Style}" Style="{StaticResource SettingSection}" IsExpanded="True">
+                        <StackPanel Spacing="12">
+                            <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="8">
+                                <Button Grid.Column="0" Grid.Row="0" HorizontalAlignment="Stretch" Content="{x:Bind L.StyleClassic}" Tag="Classic" Click="OnStyle" />
+                                <Button Grid.Column="1" Grid.Row="0" HorizontalAlignment="Stretch" Content="{x:Bind L.StyleClean}" Tag="Clean" Click="OnStyle" />
+                                <Button Grid.Column="0" Grid.Row="1" HorizontalAlignment="Stretch" Content="{x:Bind L.StyleCamera}" Tag="Camera" Click="OnStyle" />
+                                <Button Grid.Column="1" Grid.Row="1" HorizontalAlignment="Stretch" Content="{x:Bind L.StyleBold}" Tag="Bold" Click="OnStyle" />
+                            </Grid>
+                        </StackPanel>
+                    </Expander>
+                    <Expander Header="{x:Bind L.Text}" Style="{StaticResource SettingSection}" IsExpanded="True">
+                        <StackPanel Spacing="12">
+                            <TextBox x:Name="TemplateBox" AcceptsReturn="True" AutomationProperties.Name="{x:Bind L.Text}" />
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button Content="{x:Bind L.InsertDate}" Tag="{}{date}" Click="OnInsert" />
+                                <Button Content="{x:Bind L.InsertDay}" Tag="{}{day}" Click="OnInsert" />
+                            </StackPanel>
+                            <TextBlock Text="{x:Bind L.TextHelp}" Style="{StaticResource Help}" />
+                            <ComboBox x:Name="DateFormatBox" Header="{x:Bind L.DateFormat}" Style="{StaticResource SettingBox}" />
+                            <StackPanel x:Name="CustomFormatPanel" Spacing="4">
+                                <TextBox x:Name="CustomFormatBox" AutomationProperties.Name="{x:Bind L.CustomFormat}" />
+                                <TextBlock x:Name="CustomFormatText" Style="{StaticResource Help}" />
+                            </StackPanel>
+                            <CheckBox x:Name="UppercaseCheck" Content="{x:Bind L.Uppercase}" />
+                        </StackPanel>
+                    </Expander>
+                    <Expander Header="{x:Bind L.Placement}" Style="{StaticResource SettingSection}" IsExpanded="True">
+                        <StackPanel Spacing="12">
+                            <Grid ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="6" RowSpacing="6">
+                                <Button Grid.Row="0" Grid.Column="0" Tag="0" Height="34" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Padding="7"
+                                        Click="OnPlace" AutomationProperties.Name="{x:Bind L.TopLeft}" ToolTipService.ToolTip="{x:Bind L.TopLeft}">
+                                    <Rectangle Width="16" Height="4" RadiusX="2" RadiusY="2" HorizontalAlignment="Left" VerticalAlignment="Top" Fill="{ThemeResource TextFillColorPrimaryBrush}" />
+                                </Button>
+                                <Button Grid.Row="0" Grid.Column="1" Tag="1" Height="34" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Padding="7"
+                                        Click="OnPlace" AutomationProperties.Name="{x:Bind L.TopCenter}" ToolTipService.ToolTip="{x:Bind L.TopCenter}">
+                                    <Rectangle Width="16" Height="4" RadiusX="2" RadiusY="2" HorizontalAlignment="Center" VerticalAlignment="Top" Fill="{ThemeResource TextFillColorPrimaryBrush}" />
+                                </Button>
+                                <Button Grid.Row="0" Grid.Column="2" Tag="2" Height="34" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Padding="7"
+                                        Click="OnPlace" AutomationProperties.Name="{x:Bind L.TopRight}" ToolTipService.ToolTip="{x:Bind L.TopRight}">
+                                    <Rectangle Width="16" Height="4" RadiusX="2" RadiusY="2" HorizontalAlignment="Right" VerticalAlignment="Top" Fill="{ThemeResource TextFillColorPrimaryBrush}" />
+                                </Button>
+                                <Button Grid.Row="1" Grid.Column="0" Tag="3" Height="34" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Padding="7"
+                                        Click="OnPlace" AutomationProperties.Name="{x:Bind L.MiddleLeft}" ToolTipService.ToolTip="{x:Bind L.MiddleLeft}">
+                                    <Rectangle Width="16" Height="4" RadiusX="2" RadiusY="2" HorizontalAlignment="Left" VerticalAlignment="Center" Fill="{ThemeResource TextFillColorPrimaryBrush}" />
+                                </Button>
+                                <Button Grid.Row="1" Grid.Column="1" Tag="4" Height="34" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Padding="7"
+                                        Click="OnPlace" AutomationProperties.Name="{x:Bind L.Center}" ToolTipService.ToolTip="{x:Bind L.Center}">
+                                    <Rectangle Width="16" Height="4" RadiusX="2" RadiusY="2" HorizontalAlignment="Center" VerticalAlignment="Center" Fill="{ThemeResource TextFillColorPrimaryBrush}" />
+                                </Button>
+                                <Button Grid.Row="1" Grid.Column="2" Tag="5" Height="34" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Padding="7"
+                                        Click="OnPlace" AutomationProperties.Name="{x:Bind L.MiddleRight}" ToolTipService.ToolTip="{x:Bind L.MiddleRight}">
+                                    <Rectangle Width="16" Height="4" RadiusX="2" RadiusY="2" HorizontalAlignment="Right" VerticalAlignment="Center" Fill="{ThemeResource TextFillColorPrimaryBrush}" />
+                                </Button>
+                                <Button Grid.Row="2" Grid.Column="0" Tag="6" Height="34" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Padding="7"
+                                        Click="OnPlace" AutomationProperties.Name="{x:Bind L.BottomLeft}" ToolTipService.ToolTip="{x:Bind L.BottomLeft}">
+                                    <Rectangle Width="16" Height="4" RadiusX="2" RadiusY="2" HorizontalAlignment="Left" VerticalAlignment="Bottom" Fill="{ThemeResource TextFillColorPrimaryBrush}" />
+                                </Button>
+                                <Button Grid.Row="2" Grid.Column="1" Tag="7" Height="34" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Padding="7"
+                                        Click="OnPlace" AutomationProperties.Name="{x:Bind L.BottomCenter}" ToolTipService.ToolTip="{x:Bind L.BottomCenter}">
+                                    <Rectangle Width="16" Height="4" RadiusX="2" RadiusY="2" HorizontalAlignment="Center" VerticalAlignment="Bottom" Fill="{ThemeResource TextFillColorPrimaryBrush}" />
+                                </Button>
+                                <Button Grid.Row="2" Grid.Column="2" Tag="8" Height="34" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Padding="7"
+                                        Click="OnPlace" AutomationProperties.Name="{x:Bind L.BottomRight}" ToolTipService.ToolTip="{x:Bind L.BottomRight}">
+                                    <Rectangle Width="16" Height="4" RadiusX="2" RadiusY="2" HorizontalAlignment="Right" VerticalAlignment="Bottom" Fill="{ThemeResource TextFillColorPrimaryBrush}" />
+                                </Button>
+                            </Grid>
+                            <StackPanel>
+                                <TextBlock x:Name="RotationText" />
+                                <Slider x:Name="RotationSlider" Minimum="-180" Maximum="180" StepFrequency="1" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Expander>
+                    <Expander Header="{x:Bind L.Font}" Style="{StaticResource SettingSection}" IsExpanded="True">
+                        <StackPanel Spacing="12">
+                            <ComboBox x:Name="FontBox" AutomationProperties.Name="{x:Bind L.Font}" Style="{StaticResource SettingBox}" />
+                            <StackPanel>
+                                <TextBlock x:Name="SizeText" />
+                                <Slider x:Name="SizeSlider" Minimum="1.5" Maximum="30" StepFrequency="0.5" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Spacing="16">
+                                <CheckBox x:Name="BoldCheck" Content="{x:Bind L.Bold}" />
+                                <CheckBox x:Name="ItalicCheck" Content="{x:Bind L.Italic}" />
+                            </StackPanel>
+                            <StackPanel>
+                                <TextBlock x:Name="LetterSpacingText" />
+                                <Slider x:Name="LetterSpacingSlider" Minimum="0" Maximum="100" StepFrequency="1" />
+                            </StackPanel>
+                            <Button x:Name="ColorButton" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" AutomationProperties.Name="{x:Bind L.TextColor}">
+                                <StackPanel Orientation="Horizontal" Spacing="10">
+                                    <Border x:Name="ColorSwatch" Width="28" Height="18" CornerRadius="4" BorderThickness="1" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" />
+                                    <TextBlock Text="{x:Bind L.TextColor}" />
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
+                    </Expander>
+                    <Expander Header="{x:Bind L.Box}" Style="{StaticResource SettingSection}" IsExpanded="True">
+                        <StackPanel Spacing="12">
+                            <CheckBox x:Name="BoxCheck" Content="{x:Bind L.Box}" />
+                            <StackPanel x:Name="BoxOptions" Spacing="12">
+                            <Button x:Name="BoxColorButton" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" AutomationProperties.Name="{x:Bind L.BoxColor}">
+                                <StackPanel Orientation="Horizontal" Spacing="10">
+                                    <Border x:Name="BoxColorSwatch" Width="28" Height="18" CornerRadius="4" BorderThickness="1" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" />
+                                    <TextBlock Text="{x:Bind L.BoxColor}" />
+                                </StackPanel>
+                            </Button>
+                            <StackPanel>
+                                <TextBlock x:Name="BoxPaddingText" />
+                                <Slider x:Name="BoxPaddingSlider" Minimum="0" Maximum="200" StepFrequency="5" />
+                            </StackPanel>
+                            <StackPanel>
+                                <TextBlock x:Name="BoxRadiusText" />
+                                <Slider x:Name="BoxRadiusSlider" Minimum="0" Maximum="100" StepFrequency="5" />
+                            </StackPanel>
+                            </StackPanel>
+                        </StackPanel>
+                    </Expander>
+                    <Expander Header="{x:Bind L.Outline}" Style="{StaticResource SettingSection}" IsExpanded="True">
+                        <StackPanel Spacing="12">
+                            <CheckBox x:Name="OutlineCheck" Content="{x:Bind L.Outline}" />
+                            <StackPanel x:Name="OutlineOptions" Spacing="12">
+                            <Button x:Name="OutlineColorButton" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" AutomationProperties.Name="{x:Bind L.OutlineColor}">
+                                <StackPanel Orientation="Horizontal" Spacing="10">
+                                    <Border x:Name="OutlineColorSwatch" Width="28" Height="18" CornerRadius="4" BorderThickness="1" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" />
+                                    <TextBlock Text="{x:Bind L.OutlineColor}" />
+                                </StackPanel>
+                            </Button>
+                            <StackPanel>
+                                <TextBlock x:Name="OutlineWidthText" />
+                                <Slider x:Name="OutlineWidthSlider" Minimum="1" Maximum="40" StepFrequency="1" />
+                            </StackPanel>
+                            </StackPanel>
+                        </StackPanel>
+                    </Expander>
+                    <Expander Header="{x:Bind L.Shadow}" Style="{StaticResource SettingSection}" IsExpanded="True">
+                        <StackPanel Spacing="12">
+                            <CheckBox x:Name="ShadowCheck" Content="{x:Bind L.Shadow}" />
+                            <StackPanel x:Name="ShadowOptions" Spacing="12">
+                            <StackPanel>
+                                <TextBlock x:Name="ShadowStrengthText" />
+                                <Slider x:Name="ShadowStrengthSlider" Minimum="0" Maximum="100" StepFrequency="5" />
+                            </StackPanel>
+                            </StackPanel>
+                        </StackPanel>
+                    </Expander>
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</UserControl>

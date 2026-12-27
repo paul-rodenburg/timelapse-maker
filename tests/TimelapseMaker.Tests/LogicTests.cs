@@ -42,7 +42,8 @@ public class LogicTests
         var s = new TimelapseSettings { SimilarityThreshold = 60, ToDate = new DateTimeOffset(2024, 1, 2, 0, 0, 0, TimeSpan.Zero) };
         Assert.Equal("a b", Names(SequenceBuilder.Build(images, s, true)));
         Assert.Equal("a d b", Names(SequenceBuilder.Build(images, s, false)));
-        Assert.Equal("b", Names(SequenceBuilder.Build(images, s, true, new HashSet<string> { "a" })));
+        images.Single(i => i.Name == "a").Manual = ManualChoice.Exclude;
+        Assert.Equal("b", Names(SequenceBuilder.Build(images, s, true)));
     }
 
     [Theory]
@@ -97,14 +98,15 @@ public class LogicTests
     {
         var s = new TimelapseSettings { SecondsPerImage = 2.5, Order = SortOrder.NewestFirst, FromDate = DateTimeOffset.Now };
         Assert.Equal(2.5, TimelapseSettings.FromJson(s.ToJson()).SecondsPerImage);
-        Assert.Null(TimelapseSettings.FromJson(s.ToJson()).FromDate);
+        Assert.Equal(s.FromDate, TimelapseSettings.FromJson(s.ToJson()).FromDate);
         Assert.Equal(s.FromDate, s.Clone().FromDate);
 
-        var repaired = TimelapseSettings.FromJson("""{"SecondsPerImage":-1,"Resolution":99,"DateFormatIndex":500,"CustomDateFormat":null}""");
+        var repaired = TimelapseSettings.FromJson("""{"SecondsPerImage":-1,"Resolution":99,"Stamp":{"DateFormatIndex":500,"CustomDateFormat":null,"X":7,"Size":-3,"Template":""}}""");
         Assert.Equal(TimelapseSettings.MinSecondsPerImage, repaired.SecondsPerImage);
         Assert.Equal(Resolution.P1080, repaired.Resolution);
-        Assert.Equal(DateFormats.CustomIndex, repaired.DateFormatIndex);
-        Assert.NotNull(repaired.CustomDateFormat);
+        Assert.Equal(DateFormats.CustomIndex, repaired.Stamp.DateFormatIndex);
+        Assert.NotNull(repaired.Stamp.CustomDateFormat);
+        Assert.Equal((1, StampStyle.MinSize, "{date}"), (repaired.Stamp.X, repaired.Stamp.Size, repaired.Stamp.Template));
         Assert.Equal(0.5, TimelapseSettings.FromJson("not json").SecondsPerImage);
     }
 
@@ -130,7 +132,7 @@ public class TranslationTests
             void Check<T>(string[] labels) where T : struct, Enum => Assert.Equal(Enum.GetValues<T>().Length, labels.Distinct().Count());
             Check<SortOrder>(l.Orders); Check<DateSource>(l.DateSources); Check<Thinning>(l.Thinnings);
             Check<MatchMode>(l.MatchModes); Check<Transition>(l.Transitions); Check<FitMode>(l.Fits);
-            Check<BackgroundColor>(l.Backgrounds); Check<StampPosition>(l.StampPositions); Check<StampColor>(l.StampColors);
+            Check<BackgroundColor>(l.Backgrounds); Check<AppTheme>(l.Themes);
             Check<AspectRatio>(l.AspectRatios); Check<VideoQuality>(l.Qualities); Check<VideoCodec>(l.Codecs);
         }
     }

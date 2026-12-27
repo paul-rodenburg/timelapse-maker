@@ -14,7 +14,8 @@ public sealed class TestFolder : IDisposable
 
     /// <summary>Saves an image whose pixels come from <paramref name="color"/> (x, y) => (r, g, b).</summary>
     public async Task<string> SaveAsync(string name, int w, int h, Func<int, int, (int R, int G, int B)> color,
-        DateTime? taken = null, ushort? orientation = null)
+        DateTime? taken = null, ushort? orientation = null,
+        (double Latitude, double Longitude, double Altitude)? location = null)
     {
         var px = new byte[w * h * 4];
         for (int y = 0; y < h; y++)
@@ -38,6 +39,18 @@ public sealed class TestFolder : IDisposable
             props["/app1/ifd/exif/{ushort=36867}"] = new BitmapTypedValue(
                 t.ToString("yyyy:MM:dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture), PropertyType.String);
         if (orientation is { } o) props["System.Photo.Orientation"] = new BitmapTypedValue(o, PropertyType.UInt16);
+        if (location is { } place)
+        {
+            // Rationals are stored as the numerator in the low and the denominator in the high 32 bits.
+            static ulong Rational(double v) => (1000UL << 32) | (uint)Math.Round(v * 1000);
+            static BitmapTypedValue Degrees(double v) => new(new[] { Rational(Math.Floor(Math.Abs(v))), Rational(Math.Abs(v) % 1 * 60), Rational(0) }, PropertyType.UInt64Array);
+            props["/app1/ifd/gps/{ushort=1}"] = new BitmapTypedValue(place.Latitude < 0 ? "S" : "N", PropertyType.String);
+            props["/app1/ifd/gps/{ushort=2}"] = Degrees(place.Latitude);
+            props["/app1/ifd/gps/{ushort=3}"] = new BitmapTypedValue(place.Longitude < 0 ? "W" : "E", PropertyType.String);
+            props["/app1/ifd/gps/{ushort=4}"] = Degrees(place.Longitude);
+            props["/app1/ifd/gps/{ushort=5}"] = new BitmapTypedValue((byte)0, PropertyType.UInt8);
+            props["/app1/ifd/gps/{ushort=6}"] = new BitmapTypedValue(Rational(place.Altitude), PropertyType.UInt64);
+        }
         if (props.Count > 0) await encoder.BitmapProperties.SetPropertiesAsync(props);
         await encoder.FlushAsync();
         return path;

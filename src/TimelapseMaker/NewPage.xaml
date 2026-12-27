@@ -1,0 +1,45 @@
+<UserControl x:Class="TimelapseMaker.NewPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid Padding="22,16" RowSpacing="12" RowDefinitions="Auto,*,Auto" Background="Transparent" AllowDrop="True"
+          DragOver="OnDragOver" DragLeave="OnDragLeave" Drop="OnDrop">
+        <StackPanel Spacing="4">
+            <TextBlock Text="{x:Bind L.NewTitle}" Style="{StaticResource TitleTextBlockStyle}" />
+            <TextBlock Text="{x:Bind L.NewText}" Style="{StaticResource Secondary}" />
+        </StackPanel>
+        <Grid Grid.Row="1" Style="{StaticResource Card}">
+            <Rectangle x:Name="DropOutline" RadiusX="10" RadiusY="10" Stroke="{ThemeResource AccentTextFillColorPrimaryBrush}" StrokeThickness="1.5"
+                       StrokeDashArray="5,4" Opacity=".45" />
+            <ScrollViewer VerticalAlignment="Center" VerticalScrollBarVisibility="Auto">
+                <StackPanel HorizontalAlignment="Center" Padding="24">
+                    <TextBlock Text="{x:Bind L.NewSteps}" FontWeight="SemiBold" HorizontalAlignment="Center" TextWrapping="Wrap" Margin="0,0,0,24" />
+                    <FontIcon Glyph="&#xE8B9;" FontSize="64" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" Margin="0,0,0,20" />
+                    <TextBlock Text="{x:Bind L.DropTitle}" FontSize="23" FontWeight="SemiBold" HorizontalAlignment="Center" TextWrapping="Wrap" />
+                    <TextBlock Text="{x:Bind L.DropText}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"
+                               TextAlignment="Center" Margin="0,7,0,24" HorizontalAlignment="Center" />
+                    <StackPanel Orientation="Horizontal" Spacing="12" HorizontalAlignment="Center">
+                        <Button Click="OnSelectFolder" Padding="20,10" Style="{StaticResource AccentButtonStyle}">
+                            <StackPanel Orientation="Horizontal" Spacing="9">
+                                <FontIcon Glyph="&#xE8B7;" FontSize="16" />
+                                <TextBlock Text="{x:Bind L.SelectFolder}" />
+                            </StackPanel>
+                        </Button>
+                        <Button Click="OnSelectPhotos" Padding="20,10">
+                            <StackPanel Orientation="Horizontal" Spacing="9">
+                                <FontIcon Glyph="&#xE91B;" FontSize="16" />
+                                <TextBlock Text="{x:Bind L.SelectPhotos}" />
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+                    <StackPanel x:Name="Recent" Spacing="4" MaxWidth="530" MinWidth="380" Margin="0,28,0,0" Visibility="Collapsed">
+                        <TextBlock Text="{x:Bind L.RecentProjects}" FontWeight="SemiBold" Margin="0,0,0,4" />
+                    </StackPanel>
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+        <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center">
+            <FontIcon Glyph="&#xE72E;" FontSize="14" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            <TextBlock Text="{x:Bind L.Privacy}" Style="{StaticResource Secondary}" FontSize="13" />
+        </StackPanel>
+    </Grid>
+</UserControl>

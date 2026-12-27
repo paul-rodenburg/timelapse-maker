@@ -1,44 +1,56 @@
 using System.ComponentModel;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 using TimelapseMaker.Core;
 using Windows.Graphics;
 
 namespace TimelapseMaker;
 
+/// <summary>A screen of the app. Pages are created when shown and detached when another one replaces them.</summary>
+public interface IPage
+{
+    void Detach();
+}
+
 public sealed partial class MainWindow : Window
 {
-    private readonly MainViewModel _vm = new(SettingsStore.Load());
+    private readonly MainViewModel _vm;
     private bool _closing;
 
-    public MainWindow(string? folder)
+    public MainWindow(AppSettings settings, string? folder)
     {
+        _vm = new(settings, AppData.Projects);
         InitializeComponent();
         ExtendsContentIntoTitleBar = true;
-        SetTitleBar(AppTitleBar);
+        SetTitleBar(TitleStrip);
+        AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon.ico"));
 
         var area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
         double dpi = GetDpiForWindow(WinRT.Interop.WindowNative.GetWindowHandle(this)) / 96.0;
-        int w = Math.Min((int)(1320 * dpi), area.Width), h = Math.Min((int)(860 * dpi), area.Height);
+        int w = Math.Min((int)(1440 * dpi), area.Width), h = Math.Min((int)(900 * dpi), area.Height);
         AppWindow.MoveAndResize(new RectInt32(area.X + (area.Width - w) / 2, area.Y + (area.Height - h) / 2, w, h));
         if (AppWindow.Presenter is OverlappedPresenter p)
         {
-            p.PreferredMinimumWidth = (int)(860 * dpi);
-            p.PreferredMinimumHeight = (int)(560 * dpi);
+            p.PreferredMinimumWidth = (int)(960 * dpi);
+            p.PreferredMinimumHeight = (int)(620 * dpi);
         }
 
-        _vm.Settings.PropertyChanged += OnSettingChanged;
+        ApplyTheme();
+        UpdateSidebar();
+        _vm.App.PropertyChanged += OnAppSettingChanged;
+        _vm.ProjectChanged += UpdateSidebar;
         AppWindow.Closing += OnClosing;
-        ShowPage();
-        if (folder is not null)
+        Sidebar.Loaded += OnLoaded;
+
+        void OnLoaded(object sender, RoutedEventArgs e)
         {
-            void OpenOnce(object sender, RoutedEventArgs e)
-            {
-                PageHost.Loaded -= OpenOnce;
-                _ = _vm.OpenFolderAsync(folder);
-            }
-            PageHost.Loaded += OpenOnce;
+            Sidebar.Loaded -= OnLoaded;
+            Sidebar.SelectedItem = NewTab;
+            if (folder is not null) StartProject([folder]);
         }
     }
 
@@ -48,27 +60,125 @@ public sealed partial class MainWindow : Window
         set
         {
             AppWindow.SetPresenter(value ? AppWindowPresenterKind.FullScreen : AppWindowPresenterKind.Default);
-            AppTitleBar.Visibility = value ? Visibility.Collapsed : Visibility.Visible;
+            TitleStrip.Visibility = value ? Visibility.Collapsed : Visibility.Visible;
+            Sidebar.IsPaneVisible = !value;
+            if (FindContentGrid() is not { } frame) return;
+            // The line and rounded corner around pages would show along the edge of the screen.
+            _frameBorder ??= (frame.BorderThickness, frame.CornerRadius, frame.Margin);
+            (frame.BorderThickness, frame.CornerRadius, frame.Margin) = value ? default : _frameBorder.Value;
         }
     }
 
-    // Rebuilding the page is what applies another language everywhere, including open combo boxes and dates.
-    private void ShowPage()
+    private (Thickness, CornerRadius, Thickness)? _frameBorder;
+
+    /// <summary>The part of the sidebar control that surrounds the page.</summary>
+    private Grid? FindContentGrid()
     {
-        var old = PageHost.Content as MainPage;
-        int index = old?.CurrentIndex ?? 0;
-        old?.Detach();
-        PageHost.Content = new MainPage(_vm, this, index);
+        DependencyObject? element = PageHost;
+        while (element is not null and not Grid { Name: "ContentGrid" }) element = VisualTreeHelper.GetParent(element);
+        return element as Grid;
     }
 
-    private void OnSettingChanged(object? sender, PropertyChangedEventArgs e)
+    // ---- Navigation ----
+
+    private void OnNavigate(NavigationView sender, NavigationViewSelectionChangedEventArgs args) => ShowSelectedPage();
+
+    // Creating the page again is also what applies another language everywhere, including combo boxes and dates.
+    private void ShowSelectedPage()
     {
-        if (e.PropertyName == nameof(TimelapseSettings.Language)) DispatcherQueue.TryEnqueue(ShowPage);
+        if (IsSelected(NewTab)) Show(new NewPage(_vm, this));
+        else if (IsSelected(ProjectsTab)) Show(new ProjectsPage(_vm, this));
+        else if (IsSelected(SettingsTab)) Show(new SettingsPage(_vm, this));
+        else if (IsSelected(ProjectTab) && _vm.Project is not null) Show(new ProjectPage(_vm, this));
+    }
+
+    private bool IsSelected(NavigationViewItem tab) => ReferenceEquals(Sidebar.SelectedItem, tab);
+
+    private void Show(UserControl page)
+    {
+        (PageHost.Content as IPage)?.Detach();
+        PageHost.Content = page;
+    }
+
+    /// <summary>Shows the open project, also when the page of another project is showing now.</summary>
+    public void ShowProject()
+    {
+        if (IsSelected(ProjectTab)) ShowSelectedPage();
+        else Sidebar.SelectedItem = ProjectTab;
+    }
+
+    public void ShowNew() => Sidebar.SelectedItem = NewTab;
+
+    public void ShowDesigner() => Show(new DesignerPage(_vm, this));
+
+    /// <summary>Starts a project with the chosen files and folders and shows it.</summary>
+    public void StartProject(IEnumerable<string> paths)
+    {
+        var sources = _vm.SourcesFrom(paths);
+        if (sources.Count == 0) return;
+        _ = _vm.CreateProjectAsync(sources);
+        ShowProject();
+    }
+
+    public async Task<bool> OpenProjectAsync(Guid id)
+    {
+        if (!await _vm.OpenProjectAsync(id)) return false;
+        ShowProject();
+        return true;
+    }
+
+    private void UpdateSidebar()
+    {
+        var L = _vm.L;
+        SetTab(NewTab, L.NavNew);
+        SetTab(ProjectsTab, L.NavProjects);
+        SetTab(SettingsTab, L.NavSettings);
+        SetTab(ProjectTab, _vm.Project?.Name ?? "");
+        ProjectTab.Visibility = ProjectSeparator.Visibility = _vm.Project is null ? Visibility.Collapsed : Visibility.Visible;
+
+        static void SetTab(NavigationViewItem tab, string text)
+        {
+            tab.Content = text;
+            AutomationProperties.SetName(tab, text);
+            ToolTipService.SetToolTip(tab, text);
+        }
+    }
+
+    // ---- App settings ----
+
+    private void ApplyTheme()
+    {
+        Root.RequestedTheme = _vm.App.Theme switch
+        {
+            AppTheme.Light => ElementTheme.Light,
+            AppTheme.Dark => ElementTheme.Dark,
+            _ => ElementTheme.Default,
+        };
+        AppWindow.TitleBar.PreferredTheme = _vm.App.Theme switch
+        {
+            AppTheme.Light => TitleBarTheme.Light,
+            AppTheme.Dark => TitleBarTheme.Dark,
+            _ => TitleBarTheme.UseDefaultAppMode,
+        };
+    }
+
+    private void OnAppSettingChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        AppData.SaveSettings(_vm.App);
+        if (e.PropertyName == nameof(AppSettings.Theme)) ApplyTheme();
+        if (e.PropertyName == nameof(AppSettings.Language))
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                _vm.Message = null; // It is in the previous language.
+                UpdateSidebar();
+                ShowSelectedPage();
+            });
     }
 
     private async void OnClosing(AppWindow sender, AppWindowClosingEventArgs args)
     {
-        SettingsStore.Save(_vm.Settings);
+        _vm.Save();
+        AppData.SaveSettings(_vm.App);
         if (_closing || _vm.ExportTask.IsCompleted) return;
         // Stop a running export first, so that it can clean up its unfinished file.
         args.Cancel = true;

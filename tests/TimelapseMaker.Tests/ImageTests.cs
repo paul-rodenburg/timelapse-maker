@@ -17,12 +17,12 @@ public class ImageTests
         await File.WriteAllTextAsync(dir.File("broken.jpg"), "not an image");
         await File.WriteAllTextAsync(dir.File("notes.txt"), "ignored");
 
-        var flat = await ImageScanner.ScanAsync(dir.Path, false);
+        var flat = await ImageScanner.ReadAllAsync(ImageScanner.ListImages(dir.Path, false));
         Assert.Equal((2, 1), (flat.Images.Count, flat.Unreadable));
         Assert.Equal((taken, DateOrigin.DateTaken), flat.Images.Single(i => i.Name == "a.jpg").GetDate(DateSource.Auto));
         Assert.Equal((new DateTime(2020, 1, 2, 3, 4, 5), DateOrigin.FileName),
             flat.Images.Single(i => i.Name.StartsWith("IMG")).GetDate(DateSource.Auto));
-        Assert.Equal(3, (await ImageScanner.ScanAsync(dir.Path, true)).Images.Count);
+        Assert.Equal(3, (await ImageScanner.ReadAllAsync(ImageScanner.ListImages(dir.Path, true))).Images.Count);
     }
 
     [Fact]
@@ -83,15 +83,15 @@ public class ImageTests
             TestFolder.Item(await dir.SaveAsync("circle.jpg", 320, 240, (x, y) => (x - 160) * (x - 160) + (y - 120) * (y - 120) < 8000 ? (230, 230, 230) : (30, 30, 30)), default),
         };
         await SimilarityScorer.EnsureFeaturesAsync(items, null, default);
-        SimilarityScorer.Score(items, [items[0]], MatchMode.Balanced);
+        SimilarityScorer.Score(items, [items[0]], MatchMode.Balanced, true);
         var scores = string.Join(", ", items.Select(i => $"{i.Name} {i.Similarity:P0}"));
         Assert.True(items[1].Similarity > 0.98, scores);
         Assert.True(items[2].Similarity > 0.6 && items[3].Similarity > 0.6, scores);
         Assert.True(items[4].Similarity < 0.5 && items[5].Similarity < 0.5, scores);
 
-        SimilarityScorer.Score(items, [items[0], items[5]], MatchMode.Balanced);
+        SimilarityScorer.Score(items, [items[0], items[5]], MatchMode.Balanced, true);
         Assert.True(items[5].Similarity > 0.98); // The best reference counts.
-        SimilarityScorer.Score(items, [], MatchMode.Balanced);
+        SimilarityScorer.Score(items, [], MatchMode.Balanced, true);
         Assert.All(items, i => Assert.Null(i.Similarity));
     }
 }

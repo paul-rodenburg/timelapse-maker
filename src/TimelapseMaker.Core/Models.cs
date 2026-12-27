@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace TimelapseMaker.Core;
 
 // The numeric values are persisted and double as ComboBox indices: append only.
@@ -14,11 +16,28 @@ public enum Resolution { P720, P1080, P1440, P2160 }
 public enum FrameRate { Fps24, Fps25, Fps30, Fps60 }
 public enum VideoQuality { Small, Normal, High }
 public enum VideoCodec { H264, Hevc }
-public enum StampPosition { TopLeft, TopCenter, TopRight, BottomLeft, BottomCenter, BottomRight }
-public enum StampColor { White, Black, Yellow, Orange }
 public enum AppLanguage { System, English, Dutch }
+public enum AppTheme { System, Light, Dark }
 
-/// <summary>An image found in the source folder, with every date we could find for it.</summary>
+/// <summary>A choice the user made for one photo, which always wins over the similarity score.</summary>
+public enum ManualChoice { None, Include, Exclude }
+
+/// <summary>Where a photo was taken. Altitude is in meters and may be missing.</summary>
+public sealed record GeoPoint(double Latitude, double Longitude, double? Altitude)
+{
+    /// <summary>Distance in meters, accurate for the short distances that matter here.</summary>
+    public double DistanceTo(GeoPoint other)
+    {
+        const double metersPerDegree = 111_320;
+        double y = (Latitude - other.Latitude) * metersPerDegree;
+        double x = (Longitude - other.Longitude) * metersPerDegree * Math.Cos(Latitude * Math.PI / 180);
+        // Height is measured less reliably than position, so it counts for half.
+        double z = Altitude is { } a && other.Altitude is { } b ? (a - b) * 0.5 : 0;
+        return Math.Sqrt(x * x + y * y + z * z);
+    }
+}
+
+/// <summary>A photo in a project, with its dates, location and the outcome of the similarity check.</summary>
 public sealed class ImageItem
 {
     public required string Path { get; init; }
@@ -26,14 +45,27 @@ public sealed class ImageItem
     public DateTime? FileNameDate { get; init; }
     public DateTime FileCreated { get; init; }
     public DateTime FileModified { get; init; }
-
-    public string Name => System.IO.Path.GetFileName(Path);
-
-    /// <summary>Visual fingerprint; computed only when reference images are used.</summary>
-    public ImageFeatures? Features { get; set; }
+    public long FileSize { get; init; }
+    public GeoPoint? Location { get; init; }
 
     /// <summary>Best similarity with any reference image (0..1), or null when not compared.</summary>
     public double? Similarity { get; set; }
+
+    /// <summary>When true, <see cref="Accepted"/> is final until the user asks for a new analysis.</summary>
+    public bool Locked { get; set; }
+    public bool Accepted { get; set; }
+    public ManualChoice Manual { get; set; }
+
+    /// <summary>Number of the import that brought this photo in; the highest one marks the new photos.</summary>
+    public int Batch { get; set; }
+
+    /// <summary>Visual fingerprint; computed only when reference images are used, and stored separately.</summary>
+    [JsonIgnore] public ImageFeatures? Features { get; set; }
+
+    /// <summary>The file cannot be found right now, for example because a drive is not connected.</summary>
+    [JsonIgnore] public bool Missing { get; set; }
+
+    [JsonIgnore] public string Name => System.IO.Path.GetFileName(Path);
 
     public (DateTime Date, DateOrigin Origin) GetDate(DateSource source)
     {

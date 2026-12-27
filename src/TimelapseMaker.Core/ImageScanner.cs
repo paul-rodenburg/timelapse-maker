@@ -16,15 +16,17 @@ public static partial class ImageScanner
 
     public static bool IsImage(string path) => ExtensionSet.Contains(Path.GetExtension(path));
 
-    public static async Task<ScanResult> ScanAsync(
-        string folder, bool recursive, IProgress<(int Done, int Total)>? progress = null, CancellationToken ct = default)
-    {
-        var files = await Task.Run(() => Directory.EnumerateFiles(folder, "*", new EnumerationOptions
+    /// <summary>Lists the images in a folder without opening them.</summary>
+    public static List<string> ListImages(string folder, bool recursive) =>
+        Directory.EnumerateFiles(folder, "*", new EnumerationOptions
         {
             RecurseSubdirectories = recursive,
             IgnoreInaccessible = true,
-        }).Where(IsImage).ToList(), ct);
+        }).Where(IsImage).ToList();
 
+    public static async Task<ScanResult> ReadAllAsync(
+        IReadOnlyCollection<string> files, IProgress<(int Done, int Total)>? progress = null, CancellationToken ct = default)
+    {
         var images = new ConcurrentBag<ImageItem>();
         int done = 0, unreadable = 0;
         await Parallel.ForEachAsync(files,
@@ -54,6 +56,8 @@ public static partial class ImageScanner
                 FileNameDate = DateFromFileName(info.Name),
                 FileCreated = info.CreationTime,
                 FileModified = info.LastWriteTime,
+                FileSize = info.Length,
+                Location = await ReadLocationAsync(decoder),
             };
         }
         catch (Exception) // Codecs report damaged files with many different exception types.
@@ -77,15 +81,43 @@ public static partial class ImageScanner
             ? taken.LocalDateTime
             : null;
 
-        async Task<object?> GetAsync(string name)
+        async Task<object?> GetAsync(string name) => (await ReadPropertiesAsync(decoder, name)).GetValueOrDefault(name);
+    }
+
+    private static async Task<GeoPoint?> ReadLocationAsync(BitmapDecoder decoder)
+    {
+        // Read from the EXIF data itself: Windows leaves System.GPS.Latitude and Longitude empty here.
+        foreach (var root in new[] { "/app1/ifd/gps", "/ifd/gps" }) // JPEG, and TIFF or HEIF.
         {
-            try
-            {
-                var found = await decoder.BitmapProperties.GetPropertiesAsync(new[] { name });
-                return found.TryGetValue(name, out var v) ? v.Value : null;
-            }
-            catch (Exception) { return null; } // Property not supported by this format.
+            string Tag(int number) => $"{root}/{{ushort={number}}}";
+            var p = await ReadPropertiesAsync(decoder, [.. Enumerable.Range(1, 6).Select(Tag)]);
+            object? Get(int number) => p.GetValueOrDefault(Tag(number));
+            if (Degrees(Get(2), Get(1), "S") is not { } latitude || Degrees(Get(4), Get(3), "W") is not { } longitude) continue;
+            // Cameras without a fix may write zeros.
+            if ((latitude == 0 && longitude == 0) || Math.Abs(latitude) > 90 || Math.Abs(longitude) > 180) return null;
+            double? altitude = Get(6) is ulong a ? Rational(a) * (Get(5) is byte and 1 ? -1 : 1) : null;
+            return new(latitude, longitude, altitude is { } m && double.IsFinite(m) ? m : null);
         }
+        return null;
+
+        // The numerator is in the low 32 bits and the denominator in the high ones.
+        static double Rational(ulong v) => (uint)v / (double)(v >> 32);
+        static double? Degrees(object? value, object? hemisphere, string negative)
+        {
+            if (value is not ulong[] { Length: 3 } v) return null;
+            double degrees = Rational(v[0]) + Rational(v[1]) / 60 + Rational(v[2]) / 3600;
+            return !double.IsFinite(degrees) ? null : hemisphere as string == negative ? -degrees : degrees;
+        }
+    }
+
+    private static async Task<Dictionary<string, object?>> ReadPropertiesAsync(BitmapDecoder decoder, params string[] names)
+    {
+        try
+        {
+            var found = await decoder.BitmapProperties.GetPropertiesAsync(names);
+            return found.ToDictionary(p => p.Key, p => (object?)p.Value.Value);
+        }
+        catch (Exception) { return []; } // Properties not supported by this format.
     }
 
     private static bool IsPlausible(DateTime d) => d.Year is >= 1900 and < 2200;

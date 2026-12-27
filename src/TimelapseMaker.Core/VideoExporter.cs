@@ -152,6 +152,7 @@ public static class VideoExporter
     {
         private readonly FrameCache _cache = new(device, s.FrameSize.Width, s.FrameSize.Height, s.FitMode);
         private readonly CanvasRenderTarget _target = new(device, s.FrameSize.Width, s.FrameSize.Height, 96);
+        private readonly DateTime _first = images.Min(i => i.GetDate(s.DateSource).Date);
         private readonly HashSet<int> _failed = [];
         private TimelinePosition? _last;
         private byte[] _pixels = [];
@@ -184,7 +185,7 @@ public static class VideoExporter
                 : _lastGood >= 0 ? images[_lastGood] : images[index];
             using (var ds = _target.CreateDrawingSession())
                 FrameRenderer.Draw(ds, s.FrameSize.Width, s.FrameSize.Height, s, current, next, position.Blend,
-                    dated.GetDate(s.DateSource).Date, culture);
+                    s.Stamp.TextFor(dated.GetDate(s.DateSource).Date, _first, culture));
             _pixels = Nv12.FromBgra(_target.GetPixelBytes(), s.FrameSize.Width, s.FrameSize.Height);
             _last = position;
             return _pixels;

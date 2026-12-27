@@ -23,6 +23,8 @@ public sealed class PreviewPlayer
     private FrameCache? _cache;
     private TimelinePosition _shown;
     private int _windowIndex = -1;
+    private DateTime _first;
+    private ImageItem? _inspected;
 
     public PreviewPlayer(CanvasControl canvas, TimelapseSettings settings, Strings strings)
     {
@@ -34,6 +36,9 @@ public sealed class PreviewPlayer
 
     public event Action? StateChanged;
 
+    /// <summary>Raised after a frame was drawn, in frame units, with the area of the picture and the date text.</summary>
+    public event Action<CanvasDrawingSession, Rect, string>? FrameDrawn;
+
     public bool IsPlaying { get; private set; }
     public double Time { get; private set; }
     public double Duration => _timeline.Duration;
@@ -44,6 +49,7 @@ public sealed class PreviewPlayer
     {
         var current = _shown.Index < _sequence.Count ? _sequence[_shown.Index] : null;
         _sequence = sequence;
+        _first = sequence.Count == 0 ? default : sequence.Min(i => i.GetDate(_settings.DateSource).Date);
         _timeline = new(sequence.Count, _settings);
         int index = current is null ? 0 : Math.Max(0, sequence.ToList().IndexOf(current));
         if (sequence.Count == 0) Pause();
@@ -81,6 +87,7 @@ public sealed class PreviewPlayer
     public void Play()
     {
         if (IsPlaying || _sequence.Count == 0) return;
+        if (_inspected is not null) Seek(Time);
         if (Time >= Duration - 0.01) Seek(0);
         IsPlaying = true;
         _clock.Restart();
@@ -105,8 +112,33 @@ public sealed class PreviewPlayer
 
     public void SeekToImage(int index) => Seek(_timeline.StartOf(Math.Clamp(index, 0, Math.Max(0, _sequence.Count - 1))));
 
+    /// <summary>Shows one photo that is not in the sequence, until the next seek or playback.</summary>
+    public async void Inspect(ImageItem image)
+    {
+        Pause();
+        _inspected = image;
+        if (_cache is not { } cache) return;
+        _windowIndex = -1;
+        cache.SetWindow([image.Path]);
+        try { await cache.GetAsync(image.Path); }
+        catch (Exception) { return; } // Replaced by a newer choice.
+        if (cache == _cache) _canvas.Invalidate();
+    }
+
+    /// <summary>Scale from frame units to the canvas, and the offset of the frame on it.</summary>
+    public (float Scale, Vector2 Offset) View
+    {
+        get
+        {
+            var (w, h) = _settings.FrameSize;
+            float scale = (float)Math.Max(0, Math.Min(_canvas.ActualWidth / w, _canvas.ActualHeight / h));
+            return (scale, new((float)(_canvas.ActualWidth - w * scale) / 2, (float)(_canvas.ActualHeight - h * scale) / 2));
+        }
+    }
+
     public async void Seek(double time)
     {
+        _inspected = null;
         Time = Math.Clamp(time, 0, Duration);
         var position = _timeline.At(Time);
         _shown = position;
@@ -172,13 +204,18 @@ public sealed class PreviewPlayer
 
     private void Draw(CanvasControl sender, CanvasDrawEventArgs args)
     {
-        if (_cache is null || _shown.Index >= _sequence.Count) return;
+        if (_cache is null) return;
         var ds = args.DrawingSession;
         var (w, h) = _settings.FrameSize;
-        float scale = (float)Math.Min(sender.ActualWidth / w, sender.ActualHeight / h);
+        var (scale, offset) = View;
         if (scale <= 0) return;
-        ds.Transform = Matrix3x2.CreateScale(scale) * Matrix3x2.CreateTranslation(
-            (float)(sender.ActualWidth - w * scale) / 2, (float)(sender.ActualHeight - h * scale) / 2);
+        ds.Transform = Matrix3x2.CreateScale(scale) * Matrix3x2.CreateTranslation(offset);
+        if (_inspected is not null)
+        {
+            FrameRenderer.Draw(ds, w, h, _settings, _cache.TryGet(_inspected.Path), null, 0, TextFor(_inspected));
+            return;
+        }
+        if (_shown.Index >= _sequence.Count) return;
 
         // Like the export, an unreadable image keeps showing the one before it.
         int index = _shown.Index;
@@ -187,7 +224,12 @@ public sealed class PreviewPlayer
             (current, index) = (before, index - 1);
         var next = _shown.Blend > 0 ? _cache.TryGet(_sequence[_shown.Index + 1].Path) : null;
         if (next is not null && _shown.Blend >= 0.5f) index = _shown.Index + 1;
-        FrameRenderer.Draw(ds, w, h, _settings, current, next, _shown.Blend,
-            _sequence[index].GetDate(_settings.DateSource).Date, _strings.Culture);
+        var text = TextFor(_sequence[index]);
+        FrameRenderer.Draw(ds, w, h, _settings, current, next, _shown.Blend, text);
+        if (FrameDrawn is { } drawn)
+            drawn(ds, FrameRenderer.PictureArea(new(0, 0, w, h), _settings, _shown.Blend >= 0.5f && next is not null ? next : current), text);
     }
+
+    private string TextFor(ImageItem image) =>
+        _settings.Stamp.TextFor(image.GetDate(_settings.DateSource).Date, _first, _strings.Culture);
 }

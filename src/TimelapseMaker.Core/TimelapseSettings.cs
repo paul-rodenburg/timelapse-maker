@@ -4,25 +4,21 @@ using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace TimelapseMaker.Core;
 
-/// <summary>All user settings. Observable so the UI can bind to it, serializable so it can be remembered.</summary>
+/// <summary>The settings of one project. Observable so the UI can bind to it, serializable so it can be saved.</summary>
 public sealed partial class TimelapseSettings : ObservableObject
 {
     public const double MinSecondsPerImage = 0.05;
     public const double MaxSecondsPerImage = 60;
 
-    [ObservableProperty] public partial AppLanguage Language { get; set; }
-
     // Selection
-    [ObservableProperty] public partial bool IncludeSubfolders { get; set; }
     [ObservableProperty] public partial SortOrder Order { get; set; }
     [ObservableProperty] public partial DateSource DateSource { get; set; }
     [ObservableProperty] public partial Thinning Thinning { get; set; }
     [ObservableProperty] public partial double SimilarityThreshold { get; set; } = 60;
     [ObservableProperty] public partial MatchMode MatchMode { get; set; }
-
-    // Date range is specific to the opened folder, so it is not remembered.
-    [ObservableProperty, JsonIgnore] public partial DateTimeOffset? FromDate { get; set; }
-    [ObservableProperty, JsonIgnore] public partial DateTimeOffset? ToDate { get; set; }
+    [ObservableProperty] public partial bool UseLocation { get; set; } = true;
+    [ObservableProperty] public partial DateTimeOffset? FromDate { get; set; }
+    [ObservableProperty] public partial DateTimeOffset? ToDate { get; set; }
 
     // Playback
     [ObservableProperty] public partial double SecondsPerImage { get; set; } = 0.5;
@@ -33,14 +29,9 @@ public sealed partial class TimelapseSettings : ObservableObject
     [ObservableProperty] public partial FitMode FitMode { get; set; }
     [ObservableProperty] public partial BackgroundColor Background { get; set; }
 
-    // Date stamp
+    // Date text. The designer replaces the style as a whole, so a change is one notification.
     [ObservableProperty] public partial bool ShowDate { get; set; } = true;
-    [ObservableProperty] public partial int DateFormatIndex { get; set; }
-    [ObservableProperty] public partial string CustomDateFormat { get; set; } = "ddd d MMM yyyy, HH:mm";
-    [ObservableProperty] public partial StampPosition StampPosition { get; set; } = StampPosition.BottomRight;
-    [ObservableProperty] public partial StampColor StampColor { get; set; }
-    [ObservableProperty] public partial double StampSize { get; set; } = 5;
-    [ObservableProperty] public partial bool StampBox { get; set; } = true;
+    [ObservableProperty] public partial StampStyle Stamp { get; set; } = new();
 
     // Video
     [ObservableProperty] public partial AspectRatio AspectRatio { get; set; }
@@ -96,36 +87,43 @@ public sealed partial class TimelapseSettings : ObservableObject
         }
     }
 
-    public TimelapseSettings Clone()
-    {
-        var copy = FromJson(ToJson());
-        copy.FromDate = FromDate;
-        copy.ToDate = ToDate;
-        return copy;
-    }
+    public TimelapseSettings Clone() => FromJson(ToJson());
 
-    public string ToJson() => JsonSerializer.Serialize(this, JsonOptions);
+    public string ToJson() => JsonSerializer.Serialize(this, CoreJson.Options);
 
     /// <summary>Reads settings; missing, damaged or out-of-range values fall back to something valid.</summary>
     public static TimelapseSettings FromJson(string json)
     {
-        TimelapseSettings s;
-        try { s = JsonSerializer.Deserialize<TimelapseSettings>(json, JsonOptions) ?? new(); }
+        try
+        {
+            var s = JsonSerializer.Deserialize<TimelapseSettings>(json, CoreJson.Options) ?? new();
+            s.Repair();
+            return s;
+        }
         catch (JsonException) { return new(); }
-
-        var defaults = new TimelapseSettings();
-        foreach (var p in typeof(TimelapseSettings).GetProperties())
-            if (p.PropertyType.IsEnum && p.CanWrite && !Enum.IsDefined(p.PropertyType, p.GetValue(s)!))
-                p.SetValue(s, p.GetValue(defaults));
-        s.SimilarityThreshold = Math.Clamp(s.SimilarityThreshold, 0, 100);
-        s.SecondsPerImage = Math.Clamp(s.SecondsPerImage, MinSecondsPerImage, MaxSecondsPerImage);
-        s.TransitionSeconds = Math.Clamp(s.TransitionSeconds, 0, 10);
-        s.EndHoldSeconds = Math.Clamp(s.EndHoldSeconds, 0, 30);
-        s.StampSize = Math.Clamp(s.StampSize, 2, 15);
-        s.DateFormatIndex = Math.Clamp(s.DateFormatIndex, 0, DateFormats.CustomIndex);
-        s.CustomDateFormat ??= defaults.CustomDateFormat;
-        return s;
     }
 
-    private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
+    public void Repair()
+    {
+        CoreJson.RepairEnums(this, new TimelapseSettings());
+        SimilarityThreshold = Math.Clamp(SimilarityThreshold, 0, 100);
+        SecondsPerImage = Math.Clamp(SecondsPerImage, MinSecondsPerImage, MaxSecondsPerImage);
+        TransitionSeconds = Math.Clamp(TransitionSeconds, 0, 10);
+        EndHoldSeconds = Math.Clamp(EndHoldSeconds, 0, 30);
+        Stamp ??= new();
+        Stamp.Repair();
+    }
+}
+
+internal static class CoreJson
+{
+    public static readonly JsonSerializerOptions Options = new() { WriteIndented = true, Converters = { new ColorJsonConverter() } };
+
+    /// <summary>Resets enum values that this version does not know, for example from a newer version.</summary>
+    public static void RepairEnums<T>(T target, T defaults) where T : class
+    {
+        foreach (var p in typeof(T).GetProperties())
+            if (p.PropertyType.IsEnum && p.CanWrite && !Enum.IsDefined(p.PropertyType, p.GetValue(target)!))
+                p.SetValue(target, p.GetValue(defaults));
+    }
 }

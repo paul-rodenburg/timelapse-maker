@@ -16,7 +16,8 @@ using Windows.System;
 
 namespace TimelapseMaker;
 
-public sealed partial class MainPage : UserControl
+/// <summary>The open project: preview, photos and all options of the timelapse.</summary>
+public sealed partial class ProjectPage : UserControl, IPage
 {
     private readonly MainWindow _window;
     private readonly PreviewPlayer _player;
@@ -24,14 +25,13 @@ public sealed partial class MainPage : UserControl
     private bool _updating; // True while code, not the user, changes a control.
     private bool _cursorHidden;
     private Windows.Foundation.Point _lastPointer;
-    private string? _videoPath;
     private readonly int _startIndex;
 
-    /// <param name="startIndex">Image to show first; keeps the position when the language changes.</param>
-    public MainPage(MainViewModel vm, MainWindow window, int startIndex)
+    public ProjectPage(MainViewModel vm, MainWindow window)
     {
-        _startIndex = startIndex;
+        _startIndex = vm.CurrentIndex;
         Vm = vm;
+        Settings = vm.Project!.Settings;
         L = vm.L;
         _window = window;
         Language = LanguageTag;
@@ -48,6 +48,7 @@ public sealed partial class MainPage : UserControl
         _hideControls.IsRepeating = false;
         _hideControls.Tick += (_, _) => { if (_window.IsFullScreen) ShowFullScreenControls(false); };
 
+        ViewBar.SelectedItem = InView;
         FillChoices();
         UpdateFullScreenButton();
         Loaded += OnLoaded;
@@ -59,11 +60,11 @@ public sealed partial class MainPage : UserControl
         Loaded -= OnLoaded;
         Vm.PropertyChanged += OnVmChanged;
         Vm.SequenceChanged += OnSequenceChanged;
-        Vm.Message += OnMessage;
+        Vm.ProjectChanged += OnProjectChanged;
         Vm.References.CollectionChanged += OnReferencesChanged;
         Settings.PropertyChanged += OnSettingChanged;
 
-        Vm.RefreshReferenceItems();
+        OnProjectChanged();
         OnVmChanged(null, new(null));
         OnSequenceChanged();
         _player.SeekToImage(_startIndex);
@@ -72,16 +73,16 @@ public sealed partial class MainPage : UserControl
 
     public MainViewModel Vm { get; }
     public Strings L { get; }
-    public TimelapseSettings Settings => Vm.Settings;
+    public TimelapseSettings Settings { get; }
     public string LanguageTag => L.Culture.Name;
-    public int CurrentIndex => _player.Index;
 
-    /// <summary>Disconnects the page before another one, in a different language, replaces it.</summary>
+    /// <summary>Disconnects the page before another one replaces it.</summary>
     public void Detach()
     {
+        Vm.CurrentIndex = _player.Index;
         Vm.PropertyChanged -= OnVmChanged;
         Vm.SequenceChanged -= OnSequenceChanged;
-        Vm.Message -= OnMessage;
+        Vm.ProjectChanged -= OnProjectChanged;
         Vm.References.CollectionChanged -= OnReferencesChanged;
         Settings.PropertyChanged -= OnSettingChanged;
         Bindings.StopTracking();
@@ -102,7 +103,6 @@ public sealed partial class MainPage : UserControl
             box.SelectionChanged += (_, _) => { if (box.SelectedIndex >= 0) set(box.SelectedIndex); };
         }
         var s = Settings;
-        Fill(LanguageBox, [L.Culture.Name == "nl-NL" ? "Windows-taal" : "Windows language", "English", "Nederlands"], (int)s.Language, i => s.Language = (AppLanguage)i);
         Fill(OrderBox, L.Orders, (int)s.Order, i => s.Order = (SortOrder)i);
         Fill(DateSourceBox, L.DateSources, (int)s.DateSource, i => s.DateSource = (DateSource)i);
         Fill(ThinningBox, L.Thinnings, (int)s.Thinning, i => s.Thinning = (Thinning)i);
@@ -110,11 +110,6 @@ public sealed partial class MainPage : UserControl
         Fill(TransitionBox, L.Transitions, (int)s.Transition, i => s.Transition = (Transition)i);
         Fill(FitBox, L.Fits, (int)s.FitMode, i => s.FitMode = (FitMode)i);
         Fill(BackgroundBox, L.Backgrounds, (int)s.Background, i => s.Background = (BackgroundColor)i);
-        var sample = new DateTime(DateTime.Today.Year, 3, 31, 14, 5, 9); // Day above 12 shows which part is the month.
-        Fill(DateFormatBox, [.. DateFormats.Patterns.Select(p => DateFormats.Format(sample, p, L.Culture)), L.CustomFormat],
-            s.DateFormatIndex, i => s.DateFormatIndex = i);
-        Fill(StampPositionBox, L.StampPositions, (int)s.StampPosition, i => s.StampPosition = (StampPosition)i);
-        Fill(StampColorBox, L.StampColors, (int)s.StampColor, i => s.StampColor = (StampColor)i);
         Fill(AspectBox, L.AspectRatios, (int)s.AspectRatio, i => s.AspectRatio = (AspectRatio)i);
         Fill(ResolutionBox, ["720p (HD)", "1080p (Full HD)", "1440p (QHD)", "2160p (4K)"], (int)s.Resolution, i => s.Resolution = (Resolution)i);
         Fill(FrameRateBox, new[] { 24, 25, 30, 60 }.Select(n => L.Format(L.FramesPerSecond, n)), (int)s.FrameRate, i => s.FrameRate = (FrameRate)i);
@@ -159,22 +154,23 @@ public sealed partial class MainPage : UserControl
         static Visibility Show(bool b) => b ? Visibility.Visible : Visibility.Collapsed;
         var s = Settings;
         ClearDatesButton.Visibility = Show(s.FromDate is not null || s.ToDate is not null);
-        RestoreButton.Visibility = Show(Vm.ExcludedCount > 0);
-        RestoreButton.Content = L.Format(L.RestoreExcluded, Vm.ExcludedCount);
+        ClearManualButton.Visibility = Show(Vm.ManualCount > 0);
+        ClearManualButton.Content = L.Format(L.UndoManual, Vm.ManualCount);
+        int locked = Vm.Project?.LockedCount ?? 0;
+        LockedPanel.Visibility = Show(locked > 0);
+        LockedText.Text = L.Format(L.Locked, locked);
         ReferenceList.Visibility = ReferenceOptions.Visibility = Show(Vm.References.Count > 0);
         ThresholdText.Text = L.Format(L.Threshold, (int)ThresholdSlider.Value);
         AutomationProperties.SetName(ThresholdSlider, ThresholdText.Text);
         TransitionSecondsBox.Visibility = Show(s.Transition != Transition.None);
         BackgroundBox.Visibility = Show(s.FitMode == FitMode.Fit);
-        StampOptions.Visibility = Show(s.ShowDate);
-        CustomFormatPanel.Visibility = Show(s.DateFormatIndex == DateFormats.CustomIndex);
-        CustomFormatText.Text = DateFormats.IsValid(s.CustomDateFormat) ? L.CustomFormatHelp : L.CustomFormatInvalid;
+        DesignButton.IsEnabled = Vm.Sequence.Count > 0;
 
         double megabytes = s.Bitrate / 8.0 * _player.Duration / 1_000_000;
         SizeText.Visibility = Show(_player.Duration > 0);
         SizeText.Text = L.Format(L.EstimatedSize, Math.Max(1, Math.Ceiling(megabytes)).ToString("N0", L.Culture));
-        StatusText.Text = Vm.Images.Count == 0 ? ""
-            : L.Format(L.StatusCount, Vm.Sequence.Count.ToString("N0", L.Culture), Vm.Images.Count.ToString("N0", L.Culture), Clock(_player.Duration));
+        StatusText.Text = Vm.Project is not { Images.Count: > 0 } project ? ""
+            : L.Format(L.StatusCount, Vm.Sequence.Count.ToString("N0", L.Culture), project.Images.Count.ToString("N0", L.Culture), Clock(_player.Duration));
     }
 
     private void OnNumberChanged(NumberBox sender, NumberBoxValueChangedEventArgs args)
@@ -190,7 +186,7 @@ public sealed partial class MainPage : UserControl
     }
 
     private void OnClearDates(object sender, RoutedEventArgs e) => Settings.FromDate = Settings.ToDate = null;
-    private void OnRestoreExcluded(object sender, RoutedEventArgs e) => Vm.RestoreExcluded();
+    private void OnClearManual(object sender, RoutedEventArgs e) => Vm.ClearManual();
 
     // ---- Folder, references and messages ----
 
@@ -200,16 +196,19 @@ public sealed partial class MainPage : UserControl
         BusyText.Text = Vm.BusyText ?? "";
         BusyBar.IsIndeterminate = Vm.BusyProgress == 0;
         BusyBar.Value = Vm.BusyProgress;
+        CheckButton.IsEnabled = AddButton.IsEnabled = !Vm.IsAdding;
+        ReanalyzeButton.IsEnabled = Vm.BusyText is null;
+        if (e.PropertyName is null or nameof(MainViewModel.Message)) ShowMessage();
         UpdateEmptyState();
     }
 
     private void OnSequenceChanged()
     {
         _player.SetSequence(Vm.Sequence);
-        _updating = true;
-        Filmstrip.ItemsSource = Vm.Sequence.Select(i => new FrameItem(i, L, Settings.DateSource)).ToList();
-        _updating = false;
-        FolderText.Text = Vm.FolderPath ?? "";
+        InView.Text = L.Format(L.InTimelapse, Vm.Sequence.Count);
+        OutView.Text = L.Format(L.LeftOut, Vm.LeftOut.Count);
+        CheckButton.Visibility = Vm.Project?.Sources.Any(s => s.IsFolder) == true ? Visibility.Visible : Visibility.Collapsed;
+        ShowPhotos();
         ExportButton.IsEnabled = Transport.IsHitTestVisible = Vm.Sequence.Count > 0;
         Transport.Opacity = Vm.Sequence.Count > 0 ? 1 : 0.4;
         UpdateOptions();
@@ -217,69 +216,108 @@ public sealed partial class MainPage : UserControl
         UpdateTransport();
     }
 
+    private bool ShowsLeftOut => ViewBar.SelectedItem == OutView;
+
+    /// <summary>Fills the filmstrip with the photos in the timelapse or the ones that were left out.</summary>
+    private void ShowPhotos()
+    {
+        var project = Vm.Project;
+        _updating = true;
+        Filmstrip.ItemsSource = (ShowsLeftOut ? Vm.LeftOut : Vm.Sequence)
+            .Select(i => new FrameItem(i, L, Settings.DateSource, project?.IsNew(i) == true)).ToList();
+        _updating = false;
+        var action = ShowsLeftOut ? L.Include : L.Exclude;
+        ManualButton.Content = ManualItem.Text = action;
+        ManualButton.IsEnabled = false;
+    }
+
+    private void OnViewChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
+    {
+        if (!IsLoaded) return;
+        ShowPhotos();
+        _player.Seek(_player.Time); // Back to the timelapse when a left-out photo was showing.
+    }
+
     private void UpdateEmptyState()
     {
-        bool noMatch = Vm.Images.Count > 0;
+        bool noMatch = Vm.Project is { Images.Count: > 0 };
         EmptyState.Visibility = Vm.Sequence.Count == 0 && Vm.BusyText is null ? Visibility.Visible : Visibility.Collapsed;
-        EmptyTitle.Text = noMatch ? L.NoMatchTitle : L.EmptyTitle;
-        EmptyText.Text = noMatch ? L.NoMatchText : L.EmptyText;
+        EmptyTitle.Text = noMatch ? L.NoMatchTitle : L.EmptyProjectTitle;
+        EmptyText.Text = noMatch ? L.NoMatchText : L.EmptyProjectText;
         EmptyButton.Visibility = noMatch ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void OnReferencesChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e) => UpdateOptions();
 
-    private void OnMessage(MessageKind kind, string text) => ShowMessage(kind, text);
+    private void OnProjectChanged() => NameText.Text = Vm.Project?.Name ?? "";
 
-    private void ShowMessage(MessageKind kind, string text, string? video = null)
+    private void ShowMessage()
     {
-        _videoPath = video;
-        VideoActions.Visibility = video is null ? Visibility.Collapsed : Visibility.Visible;
-        MessageBar.Severity = kind switch
+        if (Vm.Message is not { } message)
+        {
+            MessageBar.IsOpen = false;
+            return;
+        }
+        VideoActions.Visibility = message.Video is null ? Visibility.Collapsed : Visibility.Visible;
+        MessageBar.Severity = message.Kind switch
         {
             MessageKind.Success => InfoBarSeverity.Success,
             MessageKind.Error => InfoBarSeverity.Error,
             _ => InfoBarSeverity.Informational,
         };
-        MessageBar.Message = text;
+        MessageBar.Message = message.Text;
         MessageBar.IsOpen = true;
     }
 
-    private async void OnOpenFolder(object sender, RoutedEventArgs e)
+    private void OnMessageClosed(InfoBar sender, InfoBarClosedEventArgs args)
     {
-        var picker = new FolderPicker(_window.AppWindow.Id) { SuggestedStartLocation = PickerLocationId.PicturesLibrary };
-        if (await picker.PickSingleFolderAsync() is { } folder) await OpenAsync(folder.Path);
+        if (args.Reason == InfoBarCloseReason.CloseButton) Vm.Message = null;
     }
 
-    private Task OpenAsync(string folder)
+    private async void OnRename(object sender, RoutedEventArgs e)
     {
-        MessageBar.IsOpen = false;
-        return Vm.OpenFolderAsync(folder);
+        if (await RenameDialog.AskAsync(XamlRoot, L, Vm.Project!.Name) is { } name) Vm.Rename(name);
     }
+
+    private void OnSaveDefaults(object sender, RoutedEventArgs e)
+    {
+        var defaults = Settings.Clone();
+        defaults.FromDate = defaults.ToDate = null; // Belongs to these photos only.
+        Vm.App.Defaults = defaults;
+        AppData.SaveSettings(Vm.App);
+        Vm.Message = new(MessageKind.Success, L.DefaultsSaved);
+    }
+
+    private void OnDesign(object sender, RoutedEventArgs e) => _window.ShowDesigner();
+
+    private void OnCheckForNew(object sender, RoutedEventArgs e) => _ = Vm.CheckForNewAsync();
+
+    private async void OnAddFolder(object sender, RoutedEventArgs e)
+    {
+        if (await Pickers.FolderAsync(_window.AppWindow.Id) is { } folder) await AddAsync([folder]);
+    }
+
+    private async void OnAddPhotos(object sender, RoutedEventArgs e) => await AddAsync(await Pickers.ImagesAsync(_window.AppWindow.Id));
+
+    private Task AddAsync(IEnumerable<string> paths) =>
+        Vm.SourcesFrom(paths) is { Count: > 0 } sources ? Vm.AddAsync(sources) : Task.CompletedTask;
 
     private void OnDragOver(object sender, DragEventArgs e)
     {
-        if (e.DataView.Contains(StandardDataFormats.StorageItems)) e.AcceptedOperation = DataPackageOperation.Link;
+        if (!Vm.IsAdding && e.DataView.Contains(StandardDataFormats.StorageItems)) e.AcceptedOperation = DataPackageOperation.Link;
     }
 
     private async void OnDrop(object sender, DragEventArgs e)
     {
         if (!e.DataView.Contains(StandardDataFormats.StorageItems)) return;
         var items = await e.DataView.GetStorageItemsAsync();
-        // Dropping a photo opens the folder it is in.
-        var folder = items.Select(i => Directory.Exists(i.Path) ? i.Path : Path.GetDirectoryName(i.Path)).FirstOrDefault(p => !string.IsNullOrEmpty(p));
-        if (folder is not null) await OpenAsync(folder);
+        await AddAsync(items.Select(i => i.Path));
     }
 
     private async void OnAddReference(object sender, RoutedEventArgs e)
     {
-        var picker = new FileOpenPicker(_window.AppWindow.Id)
-        {
-            ViewMode = PickerViewMode.Thumbnail,
-            SuggestedStartLocation = PickerLocationId.PicturesLibrary,
-        };
-        foreach (var ext in ImageScanner.Extensions) picker.FileTypeFilter.Add(ext);
-        var files = await picker.PickMultipleFilesAsync();
-        if (files.Count > 0) await Vm.AddReferencesAsync(files.Select(f => f.Path).ToList());
+        var files = await Pickers.ImagesAsync(_window.AppWindow.Id);
+        if (files.Count > 0) await Vm.AddReferencesAsync(files);
     }
 
     private async void OnRemoveReference(object sender, RoutedEventArgs e) =>
@@ -287,14 +325,22 @@ public sealed partial class MainPage : UserControl
 
     private async void OnRemoveAllReferences(object sender, RoutedEventArgs e) => await Vm.RemoveReferenceAsync(null);
 
+    private async void OnReanalyze(object sender, RoutedEventArgs e) => await Vm.ReanalyzeAsync();
+
     // ---- Filmstrip ----
 
     private List<ImageItem> SelectedImages => Filmstrip.SelectedItems.Cast<FrameItem>().Select(f => f.Image).ToList();
 
     private void OnFilmstripSelection(object sender, SelectionChangedEventArgs e)
     {
+        ManualButton.IsEnabled = Filmstrip.SelectedItems.Count > 0;
         if (_updating || Filmstrip.SelectedItems.Count != 1) return;
         _player.Pause();
+        if (ShowsLeftOut)
+        {
+            _player.Inspect(((FrameItem)Filmstrip.SelectedItem).Image);
+            return;
+        }
         _player.SeekToImage(Filmstrip.SelectedIndex);
     }
 
@@ -310,7 +356,8 @@ public sealed partial class MainPage : UserControl
     private async void OnUseAsReference(object sender, RoutedEventArgs e) =>
         await Vm.AddReferencesAsync(SelectedImages.ConvertAll(i => i.Path));
 
-    private void OnExclude(object sender, RoutedEventArgs e) => Vm.Exclude(SelectedImages);
+    private void OnManual(object sender, RoutedEventArgs e) =>
+        Vm.SetManual(SelectedImages, ShowsLeftOut ? ManualChoice.Include : ManualChoice.Exclude);
 
     private void OnShowImage(object sender, RoutedEventArgs e)
     {
@@ -332,7 +379,7 @@ public sealed partial class MainPage : UserControl
         _updating = true;
         PositionSlider.Maximum = Math.Max(0.01, _player.Duration);
         PositionSlider.Value = _player.Time;
-        if (Filmstrip.Items.Count > _player.Index && Filmstrip.SelectedItems.Count <= 1 && Filmstrip.SelectedIndex != _player.Index)
+        if (!ShowsLeftOut && Filmstrip.Items.Count > _player.Index && Filmstrip.SelectedItems.Count <= 1 && Filmstrip.SelectedIndex != _player.Index)
         {
             Filmstrip.SelectedIndex = _player.Index;
             if (!_window.IsFullScreen) Filmstrip.ScrollIntoView(Filmstrip.SelectedItem);
@@ -400,15 +447,16 @@ public sealed partial class MainPage : UserControl
 
         var chrome = full ? Visibility.Collapsed : Visibility.Visible;
         CommandRow.Visibility = MessageBar.Visibility = FilmstripArea.Visibility = SettingsPane.Visibility = chrome;
-        PreviewArea.Margin = full ? new(0) : new(16, 0, 8, 0);
+        PreviewArea.Margin = full ? new(0) : new(22, 0, 8, 0);
+        PreviewArea.BorderThickness = new(full ? 0 : 1);
         PreviewArea.CornerRadius = new(full ? 0 : 8);
-        PreviewArea.Background = full
-            ? new SolidColorBrush(Microsoft.UI.Colors.Black)
-            : (Brush)Application.Current.Resources["LayerFillColorDefaultBrush"];
+        if (full) PreviewArea.Background = new SolidColorBrush(Microsoft.UI.Colors.Black);
+        else PreviewArea.ClearValue(Grid.BackgroundProperty); // Back to the style.
         Grid.SetRow(Transport, full ? 2 : 3);
         Transport.VerticalAlignment = full ? VerticalAlignment.Bottom : VerticalAlignment.Stretch;
-        Transport.Margin = full ? new(24) : new(16, 8, 8, 8);
-        Transport.Background = full ? (Brush)Application.Current.Resources["AcrylicInAppFillColorDefaultBrush"] : null;
+        Transport.Margin = full ? new(24) : new(22, 8, 8, 4);
+        Transport.Background = full ? new SolidColorBrush(Windows.UI.Color.FromArgb(200, 32, 32, 32)) : null;
+        Transport.RequestedTheme = full ? ElementTheme.Dark : ElementTheme.Default;
         UpdateFullScreenButton();
 
         ShowFullScreenControls(true);
@@ -456,19 +504,21 @@ public sealed partial class MainPage : UserControl
         var picker = new FileSavePicker(_window.AppWindow.Id)
         {
             SuggestedStartLocation = PickerLocationId.VideosLibrary,
-            SuggestedFileName = L.DefaultFileName,
+            SuggestedFileName = string.Concat(Vm.Project!.Name.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c)),
             DefaultFileExtension = ".mp4",
         };
+        if (Directory.Exists(Vm.App.ExportFolder)) picker.SuggestedFolder = Vm.App.ExportFolder;
         picker.FileTypeChoices.Add(L.VideoFile, new List<string> { ".mp4" });
         if (await picker.PickSaveFileAsync() is not { } file) return;
 
         _player.Pause();
-        MessageBar.IsOpen = false;
+        Vm.Message = null;
         var bar = new ProgressBar { Maximum = 1, Width = 360 };
         var text = new TextBlock { Text = "0%" };
         var dialog = new ContentDialog
         {
             XamlRoot = XamlRoot,
+            RequestedTheme = ActualTheme,
             Title = L.Exporting,
             Content = new StackPanel { Spacing = 12, Children = { bar, text } },
             CloseButtonText = L.Cancel,
@@ -499,11 +549,11 @@ public sealed partial class MainPage : UserControl
         {
             int skipped = await export;
             var message = skipped == 0 ? L.ExportDone : $"{L.ExportDone} {L.Format(L.ExportSkipped, skipped)}";
-            ShowMessage(MessageKind.Success, $"{message} {file.Path}", file.Path);
+            Vm.Message = new(MessageKind.Success, $"{message} {file.Path}", file.Path);
         }
-        catch (OperationCanceledException) { ShowMessage(MessageKind.Info, L.ExportCancelled); }
-        catch (EncoderUnavailableException) { ShowMessage(MessageKind.Error, L.EncoderMissing); }
-        catch (Exception ex) { ShowMessage(MessageKind.Error, $"{L.ExportFailed} {ex.Message}"); }
+        catch (OperationCanceledException) { Vm.Message = new(MessageKind.Info, L.ExportCancelled); }
+        catch (EncoderUnavailableException) { Vm.Message = new(MessageKind.Error, L.EncoderMissing); }
+        catch (Exception ex) { Vm.Message = new(MessageKind.Error, $"{L.ExportFailed} {ex.Message}"); }
         finished = true;
         dialog.Hide();
         await showing;
@@ -511,11 +561,11 @@ public sealed partial class MainPage : UserControl
 
     private void OnPlayVideo(object sender, RoutedEventArgs e)
     {
-        if (File.Exists(_videoPath)) Process.Start(new ProcessStartInfo(_videoPath) { UseShellExecute = true });
+        if (File.Exists(Vm.Message?.Video)) Process.Start(new ProcessStartInfo(Vm.Message.Video) { UseShellExecute = true });
     }
 
     private void OnShowVideo(object sender, RoutedEventArgs e)
     {
-        if (_videoPath is not null) ShowInExplorer(_videoPath);
+        if (Vm.Message?.Video is { } video) ShowInExplorer(video);
     }
 }

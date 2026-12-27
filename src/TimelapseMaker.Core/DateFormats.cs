@@ -25,9 +25,6 @@ public static class DateFormats
     /// <summary>Index that means "use the custom pattern".</summary>
     public static int CustomIndex => Patterns.Length;
 
-    public static string Format(DateTime date, TimelapseSettings s, CultureInfo culture) =>
-        Format(date, s.DateFormatIndex < Patterns.Length ? Patterns[s.DateFormatIndex] : s.CustomDateFormat, culture);
-
     public static string Format(DateTime date, string pattern, CultureInfo culture) =>
         IsValid(pattern) ? date.ToString(pattern, culture) : date.ToString(Patterns[0], culture);
 

@@ -7,7 +7,7 @@ using TimelapseMaker.Core;
 namespace TimelapseMaker;
 
 /// <summary>An image as shown in the filmstrip or the list of references.</summary>
-public sealed partial class FrameItem(ImageItem image, Strings strings, DateSource dateSource) : ObservableObject
+public sealed partial class FrameItem(ImageItem image, Strings strings, DateSource dateSource, bool isNew = false) : ObservableObject
 {
     public ImageItem Image { get; } = image;
 
@@ -17,6 +17,8 @@ public sealed partial class FrameItem(ImageItem image, Strings strings, DateSour
 
     public string Description => ScoreText == "" ? $"{Image.Name}\n{DateText}" : $"{Image.Name}\n{DateText}\n{ScoreText}";
 
+    public string NewText { get; } = strings.New;
+    public Microsoft.UI.Xaml.Visibility NewVisibility { get; } = isNew ? Microsoft.UI.Xaml.Visibility.Visible : Microsoft.UI.Xaml.Visibility.Collapsed;
     public string RemoveText { get; } = strings.RemoveReference;
 
     /// <summary>Loads when first read, so only for images that are actually displayed.</summary>

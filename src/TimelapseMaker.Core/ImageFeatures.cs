@@ -15,6 +15,24 @@ public sealed class ImageFeatures
 
     private ImageFeatures(float[] edges, float[] colors) => (_edges, _colors) = (edges, colors);
 
+    /// <summary>Changes whenever fingerprints are computed differently, so that stored ones are not mixed up.</summary>
+    public const int FormatVersion = 1;
+
+    public void Write(BinaryWriter writer)
+    {
+        foreach (float v in _edges) writer.Write((Half)v);
+        foreach (float v in _colors) writer.Write((Half)v);
+    }
+
+    public static ImageFeatures Read(BinaryReader reader)
+    {
+        var edges = new float[Cells * Cells * Bins];
+        var colors = new float[ColorGrid * ColorGrid * 3];
+        for (int i = 0; i < edges.Length; i++) edges[i] = (float)reader.ReadHalf();
+        for (int i = 0; i < colors.Length; i++) colors[i] = (float)reader.ReadHalf();
+        return new(edges, colors);
+    }
+
     public static async Task<ImageFeatures?> ComputeAsync(string path)
     {
         try
@@ -160,11 +178,24 @@ public static class SimilarityScorer
     }
 
     /// <summary>Scores each image against its best matching reference.</summary>
-    public static void Score(IEnumerable<ImageItem> images, IReadOnlyList<ImageItem> references, MatchMode mode)
+    public static void Score(IEnumerable<ImageItem> images, IReadOnlyList<ImageItem> references, MatchMode mode, bool useLocation)
     {
         foreach (var item in images)
-            item.Similarity = references.Count == 0 ? null
-                : item.Features is not { } f ? 0
-                : references.Max(r => r.Features is { } rf ? rf.CompareTo(f, mode) : 0);
+            item.Similarity = references.Count == 0 || item.Features is null ? null : references.Max(r => Compare(r, item, mode, useLocation));
+    }
+
+    public static double Compare(ImageItem reference, ImageItem item, MatchMode mode, bool useLocation)
+    {
+        if (reference.Features is not { } a || item.Features is not { } b) return 0;
+        double visual = a.CompareTo(b, mode);
+        if (!useLocation || reference.Location is not { } from || item.Location is not { } to) return visual;
+
+        // The same spot makes the same view likely, even when a building site has changed beyond recognition.
+        // The picture must still agree: location closes only part of the gap to a perfect score.
+        double distance = from.DistanceTo(to);
+        const double nearby = 10, bonus = 0.35, elsewhere = 150, penalty = 0.85;
+        return distance > elsewhere
+            ? visual * penalty
+            : visual + (1 - visual) * bonus * Math.Exp(-Math.Pow(distance / nearby, 2));
     }
 }
