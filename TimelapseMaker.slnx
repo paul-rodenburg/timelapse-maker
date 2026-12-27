@@ -1,0 +1,9 @@
+<Solution>
+  <Configurations>
+    <Platform Name="x64" />
+    <Platform Name="ARM64" />
+  </Configurations>
+  <Project Path="src/TimelapseMaker.Core/TimelapseMaker.Core.csproj" />
+  <Project Path="src/TimelapseMaker/TimelapseMaker.csproj" />
+  <Project Path="tests/TimelapseMaker.Tests/TimelapseMaker.Tests.csproj" />
+</Solution>
