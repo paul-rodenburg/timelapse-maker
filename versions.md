@@ -1,5 +1,9 @@
 # Timelapse Maker versions
 
+## 1.2.1
+
+- The app icon is now sharp in the title bar and in the updates section of the settings.
+
 ## 1.2
 
 ### New

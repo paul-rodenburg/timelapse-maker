@@ -9,7 +9,7 @@
     <ApplicationIcon>Assets\AppIcon.ico</ApplicationIcon>
     <!-- Program.cs starts the app, so that the installer can hook in first. -->
     <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
-    <Version>1.2.0</Version>
+    <Version>1.2.1</Version>
     <Product>Timelapse Maker</Product>
     <SatelliteResourceLanguages>en;nl</SatelliteResourceLanguages>
   </PropertyGroup>
