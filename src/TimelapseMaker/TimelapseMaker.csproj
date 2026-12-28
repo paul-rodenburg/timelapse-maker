@@ -22,5 +22,6 @@
     <ProjectReference Include="..\TimelapseMaker.Core\TimelapseMaker.Core.csproj" />
     <Content Include="..\..\versions.md" Link="versions.md" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Assets\AppIcon.ico" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Assets\AppIcon.png" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
