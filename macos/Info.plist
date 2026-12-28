@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key><string>Timelapse Maker</string>
+    <key>CFBundleDisplayName</key><string>Timelapse Maker</string>
+    <key>CFBundleExecutable</key><string>TimelapseMaker</string>
+    <key>CFBundleIdentifier</key><string>com.paul-rodenburg.timelapse-maker</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>0.0</string>
+    <key>CFBundleVersion</key><string>0.0.0</string>
+    <key>CFBundleIconFile</key><string>TimelapseMaker.icns</string>
+    <key>CFBundleDevelopmentRegion</key><string>en</string>
+    <key>CFBundleLocalizations</key><array><string>en</string><string>nl</string></array>
+    <key>LSApplicationCategoryType</key><string>public.app-category.photography</string>
+    <key>CFBundleDocumentTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleTypeName</key><string>Timelapse Maker backup</string>
+            <key>CFBundleTypeRole</key><string>Viewer</string>
+            <key>LSHandlerRank</key><string>Owner</string>
+            <key>LSItemContentTypes</key><array><string>com.paul-rodenburg.timelapse-maker.backup</string></array>
+        </dict>
+        <dict>
+            <key>CFBundleTypeName</key><string>Photos and folders</string>
+            <key>CFBundleTypeRole</key><string>Viewer</string>
+            <key>LSHandlerRank</key><string>Alternate</string>
+            <key>LSItemContentTypes</key><array><string>public.image</string><string>public.folder</string></array>
+        </dict>
+    </array>
+    <key>UTExportedTypeDeclarations</key>
+    <array><dict>
+        <key>UTTypeIdentifier</key><string>com.paul-rodenburg.timelapse-maker.backup</string>
+        <key>UTTypeDescription</key><string>Timelapse Maker backup</string>
+        <key>UTTypeConformsTo</key><array><string>public.data</string></array>
+        <key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>timelapse</string></array></dict>
+    </dict></array>
+    <key>LSMinimumSystemVersion</key><string>14.0</string>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>NSPrincipalClass</key><string>NSApplication</string>
+    <key>SUFeedURL</key>
+    <string>https://github.com/paul-rodenburg/timelapse-maker/releases/latest/download/appcast.xml</string>
+    <key>SUEnableAutomaticChecks</key><true/>
+    <key>SUAutomaticallyUpdate</key><true/>
+    <key>SUVerifyUpdateBeforeExtraction</key><true/>
+    <key>SURequireSignedFeed</key><true/>
+    <key>SURequireFeedBundleIdentifier</key><true/>
+    <key>SUAllowsPackageUpdates</key><false/>
+    <key>SUEnableSystemProfiling</key><false/>
+</dict>
+</plist>

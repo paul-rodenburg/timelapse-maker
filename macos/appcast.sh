@@ -1,0 +1,44 @@
+#!/bin/bash
+set -euo pipefail
+
+signer="$1"
+archive="$2"
+notes="$3"
+appcast="$4"
+version="$5"
+build_version="$6"
+minimum_os="$7"
+tag="$8"
+shift 8
+
+repository=https://github.com/paul-rodenburg/timelapse-maker
+asset="$(basename "$archive")"
+length="$(stat -f %z "$archive")"
+signature="$("$signer" "$@" -p "$archive")"
+"$signer" "$@" --verify "$archive" "$signature"
+
+cat > "$appcast" <<XML
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
+  <channel>
+    <title>Timelapse Maker for macOS</title>
+    <link>$repository/releases</link>
+    <sparkle:bundleIdentifier>com.paul-rodenburg.timelapse-maker</sparkle:bundleIdentifier>
+    <item>
+      <title>Timelapse Maker $version</title>
+      <link>$repository/releases/tag/$tag</link>
+      <sparkle:version>$build_version</sparkle:version>
+      <sparkle:shortVersionString>$version</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>$minimum_os</sparkle:minimumSystemVersion>
+      <description sparkle:descriptionFormat="plain-text"><![CDATA[
+$(sed 's/]]>/]]]]><![CDATA[>/g' "$notes")
+]]></description>
+      <enclosure url="$repository/releases/download/$tag/$asset" type="application/octet-stream" length="$length" sparkle:edSignature="$signature"/>
+    </item>
+  </channel>
+</rss>
+XML
+
+xmllint --noout "$appcast"
+"$signer" "$@" "$appcast"
+"$signer" "$@" --verify "$appcast"
