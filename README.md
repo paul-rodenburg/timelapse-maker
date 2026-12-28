@@ -8,7 +8,13 @@ Everything runs on your own computer, and your photos are never changed. Only th
 - **Projects**: every timelapse is saved automatically. Add newer photos later, or let the app look for them when you
   open the project. Only the new photos are analyzed; the earlier selection is locked in until you choose
   *Re-analyze all photos*. While a project is open, new photos in its folders are added automatically.
-- **Backup**: save a project with its photos in one `.timelapse` file and restore it on any computer. When you moved the
+- **Saved automatically**: next to the project name you see when changes are being saved and when they are saved.
+- **Undo and redo**: Ctrl+Z and Ctrl+Y (or Ctrl+Shift+Z), for settings, added or removed photos, reference images and the
+  project name. The text designer has its own undo. Photos the app found in your folders stay. The steps last until you
+  open another project. F2 changes the project name.
+- **Duplicate** a project from the list or the menu of the open project. The copy opens right away and uses the same photo files.
+- **Backup**: save a project with its photos in one `.timelapse` file and restore it on any computer. Include all
+  photos, or only the ones in the timelapse to save space; the app shows the size of both. When you moved the
   photos yourself, *Find moved photos* points the project to the new folder.
 - **Order**: oldest first or newest first. The date comes from the photo itself (EXIF), otherwise from the file name, otherwise from the file.
 - **Similar images only**: add one or more reference images and set a similarity threshold. Each thumbnail shows its score.
@@ -63,15 +69,15 @@ dotnet test tests/TimelapseMaker.Tests
 
 ## Release a new version
 
-1. Add a heading such as `## 1.3` with the changes at the top of `versions.md`. It sets the version and the release notes.
+1. Add a heading such as `## 1.4` with the changes at the top of `versions.md`. It sets the version and the release notes.
 2. Build the files:
 
    ```powershell
    .\build.ps1
    ```
 
-3. Create a release on [GitHub](https://github.com/paul-rodenburg/timelapse-maker/releases) with the tag `v1.3`, paste the
-   text of the `-notes.md` file, and upload **all** files from `releases\1.3.0`. Mark it as a prerelease to offer it only to
+3. Create a release on [GitHub](https://github.com/paul-rodenburg/timelapse-maker/releases) with the tag `1.4`, paste the
+   text of the `-notes.md` file, and upload **all** files from `releases\1.4.0`. Mark it as a prerelease to offer it only to
    people who chose to get those.
 
 The app finds updates through `releases.win.json` and the `-full.nupkg` file, so do not rename them. The repository has to be

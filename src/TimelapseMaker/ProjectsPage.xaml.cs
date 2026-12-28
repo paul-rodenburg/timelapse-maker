@@ -17,6 +17,7 @@ public sealed class ProjectRow(ProjectSummary summary, Strings L)
     public string MoreText { get; } = L.MoreActions;
     public string OpenText { get; } = L.Open;
     public string RenameText { get; } = L.Rename;
+    public string DuplicateText { get; } = L.Duplicate;
     public string BackupText { get; } = L.Backup;
     public string DeleteText { get; } = L.Delete;
 }
@@ -87,6 +88,18 @@ public sealed partial class ProjectsPage : UserControl, IPage
             _vm.Store.Save(project, fingerprints: false);
         })) return;
         await RefreshAsync();
+    }
+
+    private async void OnDuplicate(object sender, RoutedEventArgs e)
+    {
+        var row = RowOf(sender);
+        try
+        {
+            var copy = await _vm.DuplicateAsync(row.Id, row.Name);
+            if (!await _window.OpenProjectAsync(copy)) ShowError(L.ProjectDamaged);
+        }
+        catch (JsonException) { ShowError(L.ProjectDamaged); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { ShowError($"{L.SaveFailed} {ex.Message}"); }
     }
 
     private async void OnBackup(object sender, RoutedEventArgs e)

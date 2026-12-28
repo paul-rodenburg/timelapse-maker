@@ -1,5 +1,14 @@
 # Timelapse Maker versions
 
+## 1.3
+
+- **Saving is visible**: next to the project name you see when changes are being saved and when everything is saved.
+- **Undo and redo** with buttons, Ctrl+Z and Ctrl+Y. This works for settings, photos you add, remove or put back, reference images and the project name, and also in the text designer.
+- **F2** changes the name of the open project.
+- **Duplicate** a project, to try something else without changing the original. The copy gets the next number and opens right away.
+- **Smaller backups**: choose between all photos and only the photos in the timelapse, and see how large each backup will be.
+- Reference images in a restored backup are no longer added to the timelapse by mistake.
+
 ## 1.2.1
 
 - The app icon is now sharp in the title bar and in the updates section of the settings.

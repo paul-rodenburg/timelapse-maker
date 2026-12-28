@@ -1,4 +1,5 @@
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.Windows.Storage.Pickers;
 using TimelapseMaker.Core;
@@ -14,6 +15,7 @@ internal static class BackupActions
     /// <summary>Returns the outcome to show, or null when cancelled.</summary>
     public static async Task<AppMessage?> SaveAsync(Project project, MainWindow window, FrameworkElement page, Strings L)
     {
+        if (await AskPhotosAsync(project, page, L) is not { } onlySelected) return null;
         var picker = new FileSavePicker(window.AppWindow.Id)
         {
             SuggestedStartLocation = PickerLocationId.DocumentsLibrary,
@@ -24,13 +26,58 @@ internal static class BackupActions
         if (await picker.PickSaveFileAsync() is not { } file) return null;
         try
         {
-            var result = await RunAsync(page, L, L.BackingUp, (progress, ct) => ProjectBackup.SaveAsync(project, file.Path, progress, ct));
+            var result = await RunAsync(page, L, L.BackingUp, (progress, ct) => ProjectBackup.SaveAsync(project, file.Path, onlySelected, progress, ct));
             if (result is null) return null;
             var text = L.Format(L.BackupDone, result.Photos);
             if (result.Missing > 0) text += " " + L.Format(L.BackupMissing, result.Missing);
             return new(MessageKind.Success, text);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return new(MessageKind.Error, $"{L.BackupFailed} {e.Message}"); }
+    }
+
+    /// <summary>Lets the user choose between all photos (false) and only those in the timelapse (true); null when cancelled.</summary>
+    private static async Task<bool?> AskPhotosAsync(Project project, FrameworkElement page, Strings L)
+    {
+        var (all, selected) = await ProjectBackup.MeasureAsync(project);
+        if (page.XamlRoot is null) return null; // Another page was opened in the meantime.
+        RadioButton Option(string title, BackupSize size)
+        {
+            var detail = L.Format(L.BackupSize, size.Photos.ToString("N0", L.Culture), SizeText(size.Bytes, L));
+            var option = new RadioButton
+            {
+                GroupName = "BackupPhotos",
+                Content = new StackPanel
+                {
+                    Children = { new TextBlock { Text = title }, new TextBlock { Text = detail, Style = (Style)Application.Current.Resources["Help"] } },
+                },
+            };
+            AutomationProperties.SetName(option, $"{title}, {detail}");
+            return option;
+        }
+        RadioButton everything = Option(L.BackupAll, all), some = Option(L.BackupSelected, selected);
+        everything.IsChecked = true;
+        some.IsEnabled = project.Sequence().Count > 0;
+        var dialog = new ContentDialog
+        {
+            XamlRoot = page.XamlRoot,
+            RequestedTheme = page.ActualTheme,
+            Title = L.BackupChoice,
+            Content = new StackPanel
+            {
+                Spacing = 8,
+                Children = { everything, some, new TextBlock { Text = L.BackupChoiceHelp, Style = (Style)Application.Current.Resources["Help"], Margin = new(0, 8, 0, 0) } },
+            },
+            PrimaryButtonText = L.BackupContinue,
+            CloseButtonText = L.Cancel,
+            DefaultButton = ContentDialogButton.Primary,
+        };
+        return await dialog.ShowAsync() == ContentDialogResult.Primary ? some.IsChecked == true : null;
+    }
+
+    private static string SizeText(long bytes, Strings L)
+    {
+        double megabytes = bytes / 1048576.0;
+        return megabytes < 1000 ? $"{Math.Max(1, Math.Round(megabytes)).ToString("N0", L.Culture)} MB" : $"{(megabytes / 1024).ToString("N1", L.Culture)} GB";
     }
 
     /// <summary>Restores a backup and saves it as a project. Returns the project or a problem, or neither when cancelled.</summary>

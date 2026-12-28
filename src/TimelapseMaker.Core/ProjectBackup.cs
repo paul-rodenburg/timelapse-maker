@@ -5,18 +5,53 @@ namespace TimelapseMaker.Core;
 
 public sealed record BackupResult(int Photos, int Missing);
 
+/// <summary>What a backup would hold: the photos that can be found, and their size in bytes.</summary>
+public sealed record BackupSize(int Photos, long Bytes);
+
 /// <summary>A project together with its photos in one file, to keep safe or to open on another computer.</summary>
 public static class ProjectBackup
 {
     public const string Extension = ".timelapse";
-    private const string ProjectEntry = "project.json", PhotoFolder = "photos/";
+    private const string ProjectEntry = "project.json", PhotoFolder = "photos/", ReferenceFolder = "References";
     private const int BufferSize = 1 << 20;
 
-    /// <summary>Writes the backup. Photos that cannot be read are left out of it, and counted.</summary>
-    public static async Task<BackupResult> SaveAsync(Project project, string path, IProgress<(int Done, int Total)>? progress = null, CancellationToken ct = default)
+    /// <summary>Measures a backup with all photos and one with only those in the timelapse. Photos are not compressed further, so this is close.</summary>
+    public static async Task<(BackupSize All, BackupSize Selected)> MeasureAsync(Project project)
     {
-        // A copy, so that the open project can change in the meantime without affecting the backup.
+        List<string> all = Paths(CopyFor(project, onlySelected: false)), selected = Paths(CopyFor(project, onlySelected: true));
+        return await Task.Run(() =>
+        {
+            var sizes = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+            foreach (var path in all)
+                if (new FileInfo(path) is { Exists: true } file) sizes[path] = file.Length;
+            BackupSize Total(List<string> paths)
+            {
+                var found = paths.Where(sizes.ContainsKey).ToList();
+                return new(found.Count, found.Sum(p => sizes[p]));
+            }
+            return (Total(all), Total(selected));
+        });
+
+        static List<string> Paths(Project p) => p.Images.Concat(p.References).Select(i => i.Path).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    /// <summary>A copy, so that the open project can change in the meantime without affecting the backup.</summary>
+    private static Project CopyFor(Project project, bool onlySelected)
+    {
         var copy = Copy(project);
+        if (!onlySelected) return copy;
+        // Nothing is marked as missing in the copy, so photos that cannot be found are still counted when saving.
+        var selected = copy.Sequence().ToHashSet();
+        copy.Images.RemoveAll(i => !selected.Contains(i));
+        return copy;
+    }
+
+    /// <summary>Writes the backup. Photos that cannot be read are left out of it, and counted.</summary>
+    /// <param name="onlySelected">Leave out photos that are not in the timelapse. Reference images always come along.</param>
+    public static async Task<BackupResult> SaveAsync(Project project, string path, bool onlySelected = false,
+        IProgress<(int Done, int Total)>? progress = null, CancellationToken ct = default)
+    {
+        var copy = CopyFor(project, onlySelected);
         var photos = copy.Images.Concat(copy.References).GroupBy(i => i.Path, StringComparer.OrdinalIgnoreCase).ToList();
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var missing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -70,6 +105,7 @@ public static class ProjectBackup
         try
         {
             var photos = project.Images.Concat(project.References).GroupBy(i => i.Path, StringComparer.OrdinalIgnoreCase).ToList();
+            var images = project.Images.ToHashSet();
             int done = 0;
             foreach (var photo in photos)
             {
@@ -77,7 +113,9 @@ public static class ProjectBackup
                 if (photo.Key != Path.GetFileName(photo.Key) || photo.Key.AsSpan().IndexOfAny(Path.GetInvalidFileNameChars()) >= 0
                     || !ImageScanner.IsImage(photo.Key) || zip.GetEntry(PhotoFolder + photo.Key) is not { } entry)
                     throw new InvalidDataException($"Unexpected photo: {photo.Key}");
-                var target = Path.Combine(folder, photo.Key);
+                // Apart from the others, or the app would find it later and add it to the timelapse as a new photo.
+                bool onlyReference = !photo.Any(images.Contains);
+                var target = Path.Combine(onlyReference ? Directory.CreateDirectory(Path.Combine(folder, ReferenceFolder)).FullName : folder, photo.Key);
                 await using (var input = entry.Open())
                 await using (var output = new FileStream(target, FileMode.CreateNew))
                     await input.CopyToAsync(output, BufferSize, ct);

@@ -29,6 +29,7 @@ public sealed partial class DesignerPage : UserControl, IPage
     private readonly PreviewPlayer _player;
     private readonly TimelapseSettings _draft;
     private readonly List<Action> _refresh = [];
+    private readonly History<string> _history; // The whole style as text.
     private bool _updating;
 
     private Stamp? _stamp; // As last drawn; used for its measurements only.
@@ -44,6 +45,7 @@ public sealed partial class DesignerPage : UserControl, IPage
         Language = L.Culture.Name;
         _draft = vm.Project!.Settings.Clone();
         _draft.ShowDate = true;
+        _history = new(_draft.ToJson());
         InitializeComponent();
         _player = new PreviewPlayer(Canvas, _draft, L);
         _player.FrameDrawn += DrawHandles;
@@ -69,6 +71,7 @@ public sealed partial class DesignerPage : UserControl, IPage
         _player.SetSequence(_vm.Sequence);
         ShowPhoto(_vm.CurrentIndex);
         RefreshControls();
+        UpdateUndo();
         Canvas.Focus(FocusState.Programmatic);
     }
 
@@ -162,6 +165,41 @@ public sealed partial class DesignerPage : UserControl, IPage
         if (_updating) return;
         RefreshControls();
         _player.Redraw();
+        Record(e.PropertyName);
+    }
+
+    // ---- Undo ----
+
+    private string WithKey(string text, string key) => $"{text} ({key})";
+
+    private void Record(string? kind)
+    {
+        _history.Record(_draft.ToJson(), kind);
+        UpdateUndo();
+    }
+
+    private void UpdateUndo() => (UndoButton.IsEnabled, RedoButton.IsEnabled) = (_history.CanUndo, _history.CanRedo);
+
+    private void OnUndo(object sender, RoutedEventArgs e) => Restore(_history.Undo(_draft.ToJson()));
+    private void OnRedo(object sender, RoutedEventArgs e) => Restore(_history.Redo(_draft.ToJson()));
+
+    private void Restore(string? state)
+    {
+        if (state is null) return;
+        _updating = true;
+        Look.CopyFrom(TimelapseSettings.FromJson(state).Stamp);
+        _updating = false;
+        RefreshControls();
+        UpdateUndo();
+        _player.Redraw();
+    }
+
+    private void OnShortcut(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        if (_grip != Grip.None || Shortcuts.IsTyping(XamlRoot)) return; // A text box has its own undo.
+        args.Handled = true;
+        if (sender.Key == VirtualKey.Y || sender.Modifiers.HasFlag(VirtualKeyModifiers.Shift)) OnRedo(this, new());
+        else OnUndo(this, new());
     }
 
     private void RefreshControls()
@@ -172,13 +210,15 @@ public sealed partial class DesignerPage : UserControl, IPage
     }
 
     /// <summary>Makes several changes with a single update of the screen.</summary>
-    private void Change(Action change)
+    /// <param name="kind">Quick changes of the same kind become one step to undo.</param>
+    private void Change(Action change, string? kind = null)
     {
         _updating = true;
         change();
         _updating = false;
         RefreshControls();
         _player.Redraw();
+        Record(kind);
     }
 
     private void OnInsert(object sender, RoutedEventArgs e)
@@ -231,8 +271,7 @@ public sealed partial class DesignerPage : UserControl, IPage
     private void OnDone(object sender, RoutedEventArgs e)
     {
         Look.Repair();
-        _vm.Project!.Settings.Stamp = Look.Clone();
-        _vm.Project.Settings.ShowDate = true;
+        _vm.ChangeTogether(() => (_vm.Project!.Settings.Stamp, _vm.Project.Settings.ShowDate) = (Look.Clone(), true));
         _vm.CurrentIndex = _player.Index;
         _window.ShowProject();
     }
@@ -302,7 +341,7 @@ public sealed partial class DesignerPage : UserControl, IPage
                 float view = _player.View.Scale;
                 _guideX = free ? null : Snap(ref x, SnapX, (s.Picture.Width - s.BoundsWidth) * view);
                 _guideY = free ? null : Snap(ref y, SnapY, (s.Picture.Height - s.BoundsHeight) * view);
-                Change(() => (Look.X, Look.Y) = (x, y));
+                Change(() => (Look.X, Look.Y) = (x, y), "move");
                 break;
             case Grip.Resize:
                 double size = _grabSize * (p - _grabCenter).Length() / _grabDistance;

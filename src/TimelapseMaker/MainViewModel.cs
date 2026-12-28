@@ -22,14 +22,18 @@ public sealed partial class MainViewModel : ObservableObject
     private readonly FolderWatcher _watcher;
     private CancellationTokenSource _add = new(), _compare = new(), _align = new(), _export = new();
     private bool _dirty, _newFingerprints;
+    private readonly History<ProjectState> _history;
+    private ProjectState _state; // The latest one that was captured.
+    private bool _restoring, _together; // Settings change through undo, or several at once.
+    private bool _working; // Photos are being unlocked or looked up; undo has to wait.
     private bool _comparing;
     private bool _opened; // The photos of the open project have been compared once.
 
     public MainViewModel(AppSettings app, ProjectStore store)
     {
         (App, _store) = (app, store);
+        _history = new(_state = ProjectState.Capture(new()));
         _saveTimer = DispatcherQueue.GetForCurrentThread().CreateTimer();
-        _saveTimer.Interval = TimeSpan.FromSeconds(1);
         _saveTimer.IsRepeating = false;
         _saveTimer.Tick += (_, _) => Save();
         // The sequence changes many times while a slider moves; aligning waits until that is over.
@@ -66,6 +70,15 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] public partial double BusyProgress { get; private set; }
     [ObservableProperty] public partial AppMessage? Message { get; set; }
 
+    /// <summary>Whether the open project is on disk with all its changes.</summary>
+    [ObservableProperty] public partial SaveState SaveState { get; private set; }
+
+    public bool CanUndo => _history.CanUndo && !IsAdding && !_working;
+    public bool CanRedo => _history.CanRedo && !IsAdding && !_working;
+
+    /// <summary>Undo or redo changed the settings of the project.</summary>
+    public event Action? Restored;
+
     /// <summary>The images or their order changed.</summary>
     public event Action? SequenceChanged;
 
@@ -98,6 +111,13 @@ public sealed partial class MainViewModel : ObservableObject
         return result;
     }
 
+    /// <summary>Makes a copy of a project and returns its identity. Throws when that is not possible.</summary>
+    public Task<Guid> DuplicateAsync(Guid id, string name)
+    {
+        if (Project?.Id == id) Save();
+        return Task.Run(() => _store.Duplicate(id, ProjectStore.DuplicateName(name, _store.List().Projects.Select(p => p.Name))));
+    }
+
     /// <summary>Opens a saved project; returns false when it is damaged or gone.</summary>
     public async Task<bool> OpenProjectAsync(Guid id)
     {
@@ -126,6 +146,7 @@ public sealed partial class MainViewModel : ObservableObject
         if (Project is null || string.IsNullOrWhiteSpace(name)) return;
         Project.Name = name.Trim();
         MarkDirty();
+        Record("name");
         ProjectChanged?.Invoke();
     }
 
@@ -142,7 +163,8 @@ public sealed partial class MainViewModel : ObservableObject
         _add.Cancel();
         _compare.Cancel();
         _align.Cancel();
-        IsAdding = false;
+        IsAdding = _working = _dirty = false;
+        _saveTimer.Stop();
         BusyText = null;
         Message = null;
         if (Project is not null) Project.Settings.PropertyChanged -= OnSettingChanged;
@@ -153,7 +175,65 @@ public sealed partial class MainViewModel : ObservableObject
         RefreshReferenceItems();
         Rebuild();
         UpdateWatcher();
+        SaveState = project is { Images.Count: > 0 } ? SaveState.Saved : SaveState.None;
+        if (project is not null) _history.Reset(Capture());
+        HistoryChanged();
         ProjectChanged?.Invoke();
+    }
+
+    // ---- Undo ----
+
+    private ProjectState Capture() => _state = ProjectState.Capture(Project!, _state);
+
+    private void HistoryChanged()
+    {
+        OnPropertyChanged(nameof(CanUndo));
+        OnPropertyChanged(nameof(CanRedo));
+    }
+
+    /// <summary>Makes what the user just changed a step to undo.</summary>
+    /// <param name="kind">Quick changes of the same kind become one step.</param>
+    private void Record(string? kind = null)
+    {
+        if (_restoring || _together || Project is null) return;
+        _history.Record(Capture(), kind);
+        HistoryChanged();
+    }
+
+    /// <summary>Makes several changes that count as one step.</summary>
+    public void ChangeTogether(Action change)
+    {
+        _together = true;
+        try { change(); }
+        finally { _together = false; }
+        Record();
+    }
+
+    public void Undo() => Restore(CanUndo ? _history.Undo(Capture()) : null);
+    public void Redo() => Restore(CanRedo ? _history.Redo(Capture()) : null);
+
+    private void Restore(ProjectState? state)
+    {
+        if (state is null || Project is not { } project) return;
+        var name = project.Name;
+        int count = project.Images.Count;
+        bool compare;
+        _restoring = true;
+        try
+        {
+            compare = state.Restore(project);
+            Restored?.Invoke();
+        }
+        finally { _restoring = false; }
+        if (project.Images.Count != count) Message = null; // It is about the photos that came or went.
+        if (compare) _newFingerprints = true; // The file may lack those of photos that came back.
+        RefreshReferenceItems();
+        UpdateWatcher();
+        Rebuild();
+        MarkDirty();
+        HistoryChanged();
+        if (project.Name != name) ProjectChanged?.Invoke();
+        if (compare) _ = CompareAsync();
     }
 
     // ---- Watching folders ----
@@ -169,6 +249,8 @@ public sealed partial class MainViewModel : ObservableObject
     private void MarkDirty()
     {
         _dirty = true;
+        SaveState = Project is { Images.Count: > 0 } ? SaveState.Saving : SaveState.None;
+        _saveTimer.Interval = TimeSpan.FromSeconds(1);
         _saveTimer.Start();
     }
 
@@ -181,10 +263,15 @@ public sealed partial class MainViewModel : ObservableObject
         {
             _store.Save(Project, _newFingerprints);
             _dirty = _newFingerprints = false;
+            if (SaveState == SaveState.Failed && Message?.Text.StartsWith(L.SaveFailed) == true) Message = null; // Solved.
+            SaveState = SaveState.Saved;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            Message = new(MessageKind.Error, $"{L.SaveFailed} {e.Message}");
+            if (SaveState != SaveState.Failed) Message = new(MessageKind.Error, $"{L.SaveFailed} {e.Message}");
+            SaveState = SaveState.Failed;
+            _saveTimer.Interval = TimeSpan.FromSeconds(10); // Perhaps the drive comes back.
+            _saveTimer.Start();
         }
     }
 
@@ -206,6 +293,7 @@ public sealed partial class MainViewModel : ObservableObject
                 break;
         }
         MarkDirty();
+        Record(e.PropertyName);
     }
 
     // ---- Photos ----
@@ -216,16 +304,17 @@ public sealed partial class MainViewModel : ObservableObject
         .Select(p => new PhotoSource(p, Directory.Exists(p), App.IncludeSubfolders)).ToList();
 
     public Task AddAsync(IReadOnlyList<PhotoSource> sources) =>
-        AddAsync((project, progress, ct) => project.AddAsync(sources, progress, ct), quiet: false);
+        AddAsync((project, progress, ct) => project.AddAsync(sources, progress, ct), quiet: false, isStep: true);
 
     /// <param name="quiet">Only report when there is something new.</param>
     public Task CheckForNewAsync(bool quiet = false) =>
         AddAsync((project, progress, ct) => project.CheckForNewAsync(progress, ct), quiet);
 
-    private async Task AddAsync(Func<Project, IProgress<(int, int)>, CancellationToken, Task<AddResult>> add, bool quiet)
+    /// <param name="isStep">The user chose what to add, so undo can take it out again.</param>
+    private async Task AddAsync(Func<Project, IProgress<(int, int)>, CancellationToken, Task<AddResult>> add, bool quiet, bool isStep = false)
     {
-        if (Project is not { } project || IsAdding) return;
-        bool isFirst = !_opened;
+        if (Project is not { } project || IsAdding || _working) return;
+        bool isFirst = !_opened, wasEmpty = project.Images.Count == 0;
         _opened = true;
         IsAdding = true;
         if (!quiet) Message = null;
@@ -252,6 +341,15 @@ public sealed partial class MainViewModel : ObservableObject
             if (project != Project) return;
         }
         MarkDirty();
+        if (wasEmpty) _history.Reset(Capture()); // A project starts with its first photos.
+        else if (isStep) Record();
+        else if (result.Replaced > 0) _history.Reset(Capture()); // The earlier steps are about photos that made way.
+        else
+        {
+            if (result.Added.Count > 0) _history.Rewrite(s => s.With(result.Added, project.Batch));
+            _history.Refresh(Capture());
+        }
+        HistoryChanged();
         Rebuild();
         await CompareAsync();
         if (project != Project) return;
@@ -281,6 +379,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
         if (project != Project) return;
         if (failed) Message = new(MessageKind.Error, L.ReferenceFailed);
+        Record();
         RefreshReferenceItems();
         await CompareAsync();
     }
@@ -289,6 +388,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         if (item is null) Project!.References.Clear();
         else Project!.References.Remove(item);
+        Record();
         RefreshReferenceItems();
         return CompareAsync();
     }
@@ -302,11 +402,14 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>Judges all photos again, including the ones that were locked in.</summary>
     public async Task ReanalyzeAsync()
     {
-        if (Project is not { } project || IsAdding) return;
+        if (Project is not { } project || IsAdding || _working) return;
         _compare.Cancel();
+        _working = true;
         SetBusy(L.Comparing, 0, 0);
         await project.UnlockAsync();
         if (project != Project) return;
+        _working = false;
+        Record();
         _newFingerprints = true;
         await CompareAsync();
     }
@@ -325,6 +428,7 @@ public sealed partial class MainViewModel : ObservableObject
         if (ct.IsCancellationRequested) return;
         _comparing = false;
         BusyText = null;
+        _history.Refresh(Capture());
         Rebuild();
         MarkDirty();
     }
@@ -334,6 +438,7 @@ public sealed partial class MainViewModel : ObservableObject
         foreach (var i in items) i.Manual = choice;
         Rebuild();
         MarkDirty();
+        Record();
     }
 
     public void ClearManual() => SetManual(Project!.Images, ManualChoice.None);
@@ -392,18 +497,30 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>Looks for missing photos in the folder they were moved to.</summary>
     public async Task RelinkAsync(string folder)
     {
-        if (Project is not { } project || IsAdding) return;
+        if (Project is not { } project || IsAdding || _working) return;
         Message = null;
         int found;
+        _working = true;
+        HistoryChanged();
         try { found = await project.RelinkAsync(folder); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            Message = new(MessageKind.Error, e.Message);
+            if (project == Project) Message = new(MessageKind.Error, e.Message);
             return;
+        }
+        finally
+        {
+            if (project == Project)
+            {
+                _working = false;
+                HistoryChanged();
+            }
         }
         if (project != Project) return;
         if (found > 0)
         {
+            _history.Reset(Capture()); // Earlier steps would bring back the old folders.
+            HistoryChanged();
             _newFingerprints = true; // They are stored by path.
             MarkDirty();
             RefreshReferenceItems();

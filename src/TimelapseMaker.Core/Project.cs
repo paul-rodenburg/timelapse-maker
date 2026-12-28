@@ -313,6 +313,33 @@ public sealed class ProjectStore(string root)
         WriteAtomically(Path.Combine(folder, SummaryFile), stream => JsonSerializer.Serialize(stream, Summarize(project), CoreJson.Options));
     }
 
+    /// <summary>Saves a copy that is independent of the original; both use the same photo files.</summary>
+    /// <returns>The identity of the copy.</returns>
+    public Guid Duplicate(Guid id, string name)
+    {
+        var original = ReadProject(id);
+        try { ReadFingerprints(original); }
+        catch (Exception e) when (e is IOException or InvalidDataException) { } // They are computed again when needed.
+        var copy = new Project
+        {
+            Name = name, Batch = original.Batch, Sources = original.Sources, Images = original.Images,
+            References = original.References, Settings = original.Settings,
+        };
+        Save(copy);
+        return copy.Id;
+    }
+
+    /// <summary>The name with the next free number, so a copy of "Garden" or "Garden (2)" becomes "Garden (3)".</summary>
+    public static string DuplicateName(string name, IEnumerable<string> used)
+    {
+        var taken = used.ToHashSet(StringComparer.CurrentCultureIgnoreCase);
+        // Up to three digits, because "(2024)" is more likely a year than a copy.
+        var match = System.Text.RegularExpressions.Regex.Match(name, @"^(.+) \(([1-9]\d{0,2})\)$");
+        var (start, n) = match.Success ? (match.Groups[1].Value, int.Parse(match.Groups[2].Value) + 1) : (name, 2);
+        while (taken.Contains($"{start} ({n})")) n++;
+        return $"{start} ({n})";
+    }
+
     public void Delete(Guid id)
     {
         // Only the project's own files: never anything a user may have put next to them.

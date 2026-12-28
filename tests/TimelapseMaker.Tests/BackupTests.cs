@@ -67,6 +67,45 @@ public class BackupTests
     }
 
     [Fact]
+    public async Task SmallBackupHoldsTheTimelapseAndItsReferences()
+    {
+        using var dir = new TestFolder();
+        var project = await ProjectAsync(dir);
+        project.References.Clear();
+        await dir.SaveAsync("ref.png", 50, 30, (x, _) => (x * 5, 9, 0), new(2023, 1, 1)); // Not one of the photos.
+        project.References.Add((await ImageScanner.ReadAsync(dir.File("ref.png")))!);
+        project.References.Add(project.Images.Single(i => i.Name == "b.png"));
+        foreach (var i in project.Images)
+        {
+            (i.Similarity, i.Accepted, i.Locked) = (0.5, i.Path == dir.File(@"one\a.png"), true);
+            i.Manual = i.Name == "b.png" ? ManualChoice.Exclude : ManualChoice.None;
+        }
+        var kept = Assert.Single(project.Sequence());
+
+        long Size(params string[] files) => files.Sum(f => new FileInfo(dir.File(f)).Length);
+        var (all, selected) = await ProjectBackup.MeasureAsync(project);
+        Assert.Equal(new(4, Size(@"one\a.png", @"two\a.png", @"two\b.png", "ref.png")), all);
+        Assert.Equal(new(3, Size(@"one\a.png", @"two\b.png", "ref.png")), selected);
+
+        var file = dir.File("x.timelapse");
+        Assert.Equal(new(3, 0), await ProjectBackup.SaveAsync(project, file, onlySelected: true));
+        Assert.InRange(new FileInfo(file).Length, selected.Bytes, selected.Bytes + 5000);
+        Assert.Equal(3, project.Images.Count);
+
+        var restored = await ProjectBackup.RestoreAsync(file, Directory.CreateDirectory(dir.File("restored")).FullName);
+        Assert.Equal(File.ReadAllBytes(kept.Path), File.ReadAllBytes(Assert.Single(restored.Sequence()).Path));
+        Assert.Single(restored.Images);
+        Assert.Equal(2, restored.References.Count);
+        Assert.All(restored.References, r => Assert.True(File.Exists(r.Path)));
+        Assert.Empty((await restored.CheckForNewAsync()).Added); // Reference images do not join the timelapse.
+
+        File.Delete(kept.Path);
+        await project.RefreshMissingAsync();
+        Assert.Equal(new(2, 1), await ProjectBackup.SaveAsync(project, file, onlySelected: true));
+        Assert.Equal(2, (await ProjectBackup.MeasureAsync(project)).Selected.Photos);
+    }
+
+    [Fact]
     public async Task CancelledBackupKeepsTheOldOne()
     {
         using var dir = new TestFolder();
@@ -74,7 +113,7 @@ public class BackupTests
         File.WriteAllText(dir.File("x.timelapse"), "old");
         using var cancel = new CancellationTokenSource();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            ProjectBackup.SaveAsync(project, dir.File("x.timelapse"), new Stop(cancel), cancel.Token));
+            ProjectBackup.SaveAsync(project, dir.File("x.timelapse"), progress: new Stop(cancel), ct: cancel.Token));
         Assert.Equal("old", File.ReadAllText(dir.File("x.timelapse")));
         Assert.Empty(Directory.GetFiles(dir.Path, "*.partial"));
     }

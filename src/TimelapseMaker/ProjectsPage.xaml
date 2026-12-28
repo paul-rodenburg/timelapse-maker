@@ -51,6 +51,7 @@
                                 <MenuFlyout>
                                     <MenuFlyoutItem Text="{x:Bind OpenText}" Tag="{x:Bind}" Click="OnOpenMenu" />
                                     <MenuFlyoutItem Text="{x:Bind RenameText}" Tag="{x:Bind}" Click="OnRename" />
+                                    <MenuFlyoutItem Text="{x:Bind DuplicateText}" Tag="{x:Bind}" Click="OnDuplicate" />
                                     <MenuFlyoutItem Text="{x:Bind BackupText}" Tag="{x:Bind}" Click="OnBackup" />
                                     <MenuFlyoutSeparator />
                                     <MenuFlyoutItem Text="{x:Bind DeleteText}" Tag="{x:Bind}" Click="OnDelete" />

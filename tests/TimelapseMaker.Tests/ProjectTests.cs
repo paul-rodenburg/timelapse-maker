@@ -145,6 +145,39 @@ public class ProjectTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => project.CheckForNewAsync(ct: new(true)));
         Assert.Equal((3, 1, 0), (project.Images.Count, project.Batch, project.LockedCount));
     }
+
+    [Fact]
+    public async Task DuplicateIsIndependentOfTheOriginal()
+    {
+        var (project, dir) = await StartAsync();
+        using var _ = dir;
+        using var data = new TestFolder();
+        project.Images.Single(i => i.Name == "b.png").Manual = ManualChoice.Exclude;
+        project.Settings.SecondsPerImage = 3;
+        var store = new ProjectStore(data.Path);
+        store.Save(project);
+
+        var copy = store.Load(store.Duplicate(project.Id, "Test (2)"));
+        Assert.NotEqual(project.Id, copy.Id);
+        Assert.Equal(("Test (2)", 3.0, "a"), (copy.Name, copy.Settings.SecondsPerImage, Names(copy)));
+        Assert.Equal(project.Images.Select(i => i.Path), copy.Images.Select(i => i.Path));
+        Assert.All(copy.Images, i => Assert.NotNull(i.Features)); // Nothing has to be analyzed again.
+
+        copy.Settings.SecondsPerImage = 1;
+        store.Save(copy);
+        Assert.Equal(3, store.Load(project.Id).Settings.SecondsPerImage);
+        store.Delete(copy.Id);
+        Assert.Equal("Test", Assert.Single(store.List().Projects).Name);
+    }
+
+    [Theory]
+    [InlineData("Garden", "Garden (2)")]
+    [InlineData("Garden (2)", "Garden (3)", "Garden (2)")]
+    [InlineData("Garden", "Garden (4)", "garden (2)", "Garden (3)")]
+    [InlineData("Garden (2024)", "Garden (2024) (2)")]
+    [InlineData("(2)", "(2) (2)")]
+    public void DuplicateGetsTheNextFreeNumber(string name, string expected, params string[] others) =>
+        Assert.Equal(expected, ProjectStore.DuplicateName(name, [name, .. others]));
 }
 
 public class LocationTests

@@ -122,6 +122,7 @@ public sealed class Strings
     public required string LastOpened { get; init; }
     public required string Open { get; init; }
     public required string Rename { get; init; }
+    public required string Duplicate { get; init; }
     public required string ProjectName { get; init; }
     public required string Save { get; init; }
     public required string Delete { get; init; }
@@ -130,6 +131,13 @@ public sealed class Strings
     public required string ProjectDamaged { get; init; }
     public required string ProjectsDamaged { get; init; }
     public required string SaveFailed { get; init; }
+    public required string Saving { get; init; }
+    public required string Saved { get; init; }
+    public required string SavedHelp { get; init; }
+    public required string NotSaved { get; init; }
+    public required string NotSavedHelp { get; init; }
+    public required string Undo { get; init; }
+    public required string Redo { get; init; }
     public required string MoreActions { get; init; }
     public required string CheckForNew { get; init; }
     public required string Add { get; init; }
@@ -250,6 +258,12 @@ public sealed class Strings
     public required string BackupRestore { get; init; }
     public required string BackupFile { get; init; }
     public required string BackingUp { get; init; }
+    public required string BackupChoice { get; init; }
+    public required string BackupAll { get; init; }
+    public required string BackupSelected { get; init; }
+    public required string BackupSize { get; init; } // {0} = number of photos, {1} = size with unit
+    public required string BackupChoiceHelp { get; init; }
+    public required string BackupContinue { get; init; }
     public required string Restoring { get; init; }
     public required string ItemCount { get; init; }
     public required string BackupDone { get; init; }
@@ -404,6 +418,7 @@ public sealed class Strings
         LastOpened = "Last used {0}",
         Open = "Open",
         Rename = "Rename",
+        Duplicate = "Duplicate",
         ProjectName = "Project name",
         Save = "Save",
         Delete = "Delete",
@@ -412,6 +427,13 @@ public sealed class Strings
         ProjectDamaged = "This project could not be opened.",
         ProjectsDamaged = "Projects that could not be read: {0}",
         SaveFailed = "The project could not be saved.",
+        Saving = "Saving…",
+        Saved = "Saved",
+        SavedHelp = "This project and every change to it are saved automatically.",
+        NotSaved = "Not saved",
+        NotSavedHelp = "The latest changes could not be saved. The app keeps trying.",
+        Undo = "Undo",
+        Redo = "Redo",
         MoreActions = "More actions",
         CheckForNew = "Check for new photos",
         Add = "Add",
@@ -532,6 +554,12 @@ public sealed class Strings
         BackupRestore = "Restore backup",
         BackupFile = "Timelapse Maker backup",
         BackingUp = "Making a backup",
+        BackupChoice = "Which photos should be in the backup?",
+        BackupAll = "All photos",
+        BackupSelected = "Only photos in the timelapse",
+        BackupSize = "{0} photos · about {1}",
+        BackupChoiceHelp = "Reference images are always included. With only the photos in the timelapse, photos that were left out cannot be put back after restoring.",
+        BackupContinue = "Choose where to save",
         Restoring = "Restoring the backup",
         ItemCount = "{0} of {1} photos",
         BackupDone = "The backup is ready, including {0} photos.",
@@ -677,6 +705,7 @@ public sealed class Strings
         LastOpened = "Laatst gebruikt {0}",
         Open = "Openen",
         Rename = "Naam wijzigen",
+        Duplicate = "Dupliceren",
         ProjectName = "Projectnaam",
         Save = "Opslaan",
         Delete = "Verwijderen",
@@ -685,6 +714,13 @@ public sealed class Strings
         ProjectDamaged = "Dit project kan niet worden geopend.",
         ProjectsDamaged = "Projecten die niet konden worden gelezen: {0}",
         SaveFailed = "Het project kan niet worden opgeslagen.",
+        Saving = "Opslaan…",
+        Saved = "Opgeslagen",
+        SavedHelp = "Dit project en alle wijzigingen worden automatisch opgeslagen.",
+        NotSaved = "Niet opgeslagen",
+        NotSavedHelp = "De laatste wijzigingen konden niet worden opgeslagen. De app blijft het proberen.",
+        Undo = "Ongedaan maken",
+        Redo = "Opnieuw uitvoeren",
         MoreActions = "Meer acties",
         CheckForNew = "Nieuwe foto's zoeken",
         Add = "Toevoegen",
@@ -805,6 +841,12 @@ public sealed class Strings
         BackupRestore = "Back-up terugzetten",
         BackupFile = "Back-up van Timelapse Maker",
         BackingUp = "Back-up maken",
+        BackupChoice = "Welke foto's moeten in de back-up?",
+        BackupAll = "Alle foto's",
+        BackupSelected = "Alleen foto's in de timelapse",
+        BackupSize = "{0} foto's · ongeveer {1}",
+        BackupChoiceHelp = "Referentieafbeeldingen gaan altijd mee. Met alleen de foto's in de timelapse kun je weggelaten foto's na het terugzetten niet meer toevoegen.",
+        BackupContinue = "Opslaglocatie kiezen",
         Restoring = "Back-up terugzetten",
         ItemCount = "{0} van {1} foto's",
         BackupDone = "De back-up is klaar, met {0} foto's.",

@@ -26,6 +26,8 @@ public sealed partial class ProjectPage : UserControl, IPage
     private bool _cursorHidden;
     private Windows.Foundation.Point _lastPointer;
     private readonly int _startIndex;
+    private readonly List<Action> _refresh = []; // Shows the settings again after undo.
+    private bool _renaming;
 
     public ProjectPage(MainViewModel vm, MainWindow window)
     {
@@ -62,6 +64,7 @@ public sealed partial class ProjectPage : UserControl, IPage
         Vm.SequenceChanged += OnSequenceChanged;
         Vm.AlignChanged += OnAlignChanged;
         Vm.ProjectChanged += OnProjectChanged;
+        Vm.Restored += OnRestored;
         Vm.References.CollectionChanged += OnReferencesChanged;
         Settings.PropertyChanged += OnSettingChanged;
 
@@ -85,6 +88,7 @@ public sealed partial class ProjectPage : UserControl, IPage
         Vm.SequenceChanged -= OnSequenceChanged;
         Vm.AlignChanged -= OnAlignChanged;
         Vm.ProjectChanged -= OnProjectChanged;
+        Vm.Restored -= OnRestored;
         Vm.References.CollectionChanged -= OnReferencesChanged;
         Settings.PropertyChanged -= OnSettingChanged;
         Bindings.StopTracking();
@@ -98,34 +102,35 @@ public sealed partial class ProjectPage : UserControl, IPage
 
     private void FillChoices()
     {
-        static void Fill(ComboBox box, IEnumerable<string> labels, int selected, Action<int> set)
+        void Fill(ComboBox box, IEnumerable<string> labels, Func<int> get, Action<int> set)
         {
             foreach (var label in labels) box.Items.Add(label);
-            box.SelectedIndex = selected;
+            Refresh(() => box.SelectedIndex = get());
             box.SelectionChanged += (_, _) => { if (box.SelectedIndex >= 0) set(box.SelectedIndex); };
         }
         var s = Settings;
-        Fill(OrderBox, L.Orders, (int)s.Order, i => s.Order = (SortOrder)i);
-        Fill(DateSourceBox, L.DateSources, (int)s.DateSource, i => s.DateSource = (DateSource)i);
-        Fill(ThinningBox, L.Thinnings, (int)s.Thinning, i => s.Thinning = (Thinning)i);
-        Fill(MatchModeBox, L.MatchModes, (int)s.MatchMode, i => s.MatchMode = (MatchMode)i);
-        Fill(TransitionBox, L.Transitions, (int)s.Transition, i => s.Transition = (Transition)i);
-        Fill(FitBox, L.Fits, (int)s.FitMode, i => s.FitMode = (FitMode)i);
-        Fill(BackgroundBox, L.Backgrounds, (int)s.Background, i => s.Background = (BackgroundColor)i);
-        Fill(AspectBox, L.AspectRatios, (int)s.AspectRatio, i => s.AspectRatio = (AspectRatio)i);
-        Fill(ResolutionBox, ["720p (HD)", "1080p (Full HD)", "1440p (QHD)", "2160p (4K)"], (int)s.Resolution, i => s.Resolution = (Resolution)i);
-        Fill(FrameRateBox, new[] { 24, 25, 30, 60 }.Select(n => L.Format(L.FramesPerSecond, n)), (int)s.FrameRate, i => s.FrameRate = (FrameRate)i);
-        Fill(QualityBox, L.Qualities, (int)s.Quality, i => s.Quality = (VideoQuality)i);
-        Fill(CodecBox, L.Codecs, (int)s.Codec, i => s.Codec = (VideoCodec)i);
+        Fill(OrderBox, L.Orders, () => (int)s.Order, i => s.Order = (SortOrder)i);
+        Fill(DateSourceBox, L.DateSources, () => (int)s.DateSource, i => s.DateSource = (DateSource)i);
+        Fill(ThinningBox, L.Thinnings, () => (int)s.Thinning, i => s.Thinning = (Thinning)i);
+        Fill(MatchModeBox, L.MatchModes, () => (int)s.MatchMode, i => s.MatchMode = (MatchMode)i);
+        Fill(TransitionBox, L.Transitions, () => (int)s.Transition, i => s.Transition = (Transition)i);
+        Fill(FitBox, L.Fits, () => (int)s.FitMode, i => s.FitMode = (FitMode)i);
+        Fill(BackgroundBox, L.Backgrounds, () => (int)s.Background, i => s.Background = (BackgroundColor)i);
+        Fill(AspectBox, L.AspectRatios, () => (int)s.AspectRatio, i => s.AspectRatio = (AspectRatio)i);
+        Fill(ResolutionBox, ["720p (HD)", "1080p (Full HD)", "1440p (QHD)", "2160p (4K)"], () => (int)s.Resolution, i => s.Resolution = (Resolution)i);
+        Fill(FrameRateBox, new[] { 24, 25, 30, 60 }.Select(n => L.Format(L.FramesPerSecond, n)), () => (int)s.FrameRate, i => s.FrameRate = (FrameRate)i);
+        Fill(QualityBox, L.Qualities, () => (int)s.Quality, i => s.Quality = (VideoQuality)i);
+        Fill(CodecBox, L.Codecs, () => (int)s.Codec, i => s.Codec = (VideoCodec)i);
 
-        Fill(AlignEdgesBox, L.AlignEdgeChoices, (int)s.AlignEdges, i => s.AlignEdges = (AlignEdges)i);
-        Fill(ProgressLookBox, L.ProgressLooks, (int)s.ProgressLook, i => s.ProgressLook = (ProgressLook)i);
-        Fill(ProgressPlaceBox, L.ProgressPlaces, (int)s.ProgressPlace, i => s.ProgressPlace = (ProgressPlace)i);
-        Fill(ProgressFollowsBox, L.ProgressFollowChoices, (int)s.ProgressFollows, i => s.ProgressFollows = (ProgressFollows)i);
+        Fill(AlignEdgesBox, L.AlignEdgeChoices, () => (int)s.AlignEdges, i => s.AlignEdges = (AlignEdges)i);
+        Fill(ProgressLookBox, L.ProgressLooks, () => (int)s.ProgressLook, i => s.ProgressLook = (ProgressLook)i);
+        Fill(ProgressPlaceBox, L.ProgressPlaces, () => (int)s.ProgressPlace, i => s.ProgressPlace = (ProgressPlace)i);
+        Fill(ProgressFollowsBox, L.ProgressFollowChoices, () => (int)s.ProgressFollows, i => s.ProgressFollows = (ProgressFollows)i);
 
-        void Slide(Slider slider, TextBlock label, string template, double min, double max, double step, double value, Action<double> set)
+        void Slide(Slider slider, TextBlock label, string template, double min, double max, double step, Func<double> get, Action<double> set)
         {
-            (slider.Minimum, slider.Maximum, slider.StepFrequency, slider.Value) = (min, max, step, value);
+            (slider.Minimum, slider.Maximum, slider.StepFrequency) = (min, max, step);
+            Refresh(() => slider.Value = get());
             Describe();
             slider.ValueChanged += (_, e) => { Describe(); set(e.NewValue); };
             void Describe()
@@ -134,15 +139,19 @@ public sealed partial class ProjectPage : UserControl, IPage
                 AutomationProperties.SetName(slider, label.Text);
             }
         }
-        Slide(AlignZoomSlider, AlignZoomText, L.AlignZoom, 100, 200, 1, s.AlignZoom, v => s.AlignZoom = v);
-        Slide(ProgressThicknessSlider, ProgressThicknessText, L.ProgressThickness, 0.2, 5, 0.1, s.ProgressThickness, v => s.ProgressThickness = v);
-        Slide(ProgressWidthSlider, ProgressWidthText, L.ProgressWidth, 20, 100, 1, s.ProgressWidth, v => s.ProgressWidth = v);
-        Slide(ProgressMarginSlider, ProgressMarginText, L.ProgressMargin, 0, 20, 0.5, s.ProgressMargin, v => s.ProgressMargin = v);
+        Slide(AlignZoomSlider, AlignZoomText, L.AlignZoom, 100, 200, 1, () => s.AlignZoom, v => s.AlignZoom = v);
+        Slide(ProgressThicknessSlider, ProgressThicknessText, L.ProgressThickness, 0.2, 5, 0.1, () => s.ProgressThickness, v => s.ProgressThickness = v);
+        Slide(ProgressWidthSlider, ProgressWidthText, L.ProgressWidth, 20, 100, 1, () => s.ProgressWidth, v => s.ProgressWidth = v);
+        Slide(ProgressMarginSlider, ProgressMarginText, L.ProgressMargin, 0, 20, 0.5, () => s.ProgressMargin, v => s.ProgressMargin = v);
 
-        static void Paint(Button button, Border swatch, Windows.UI.Color color, Action<Windows.UI.Color> set)
+        void Paint(Button button, Border swatch, Func<Windows.UI.Color> get, Action<Windows.UI.Color> set)
         {
-            var picker = new ColorPicker { IsAlphaEnabled = true, IsMoreButtonVisible = false, IsColorChannelTextInputVisible = false, Color = color };
-            swatch.Background = new SolidColorBrush(color);
+            var picker = new ColorPicker { IsAlphaEnabled = true, IsMoreButtonVisible = false, IsColorChannelTextInputVisible = false };
+            Refresh(() =>
+            {
+                if (picker.Color != get()) picker.Color = get();
+                swatch.Background = new SolidColorBrush(get());
+            });
             picker.ColorChanged += (_, e) =>
             {
                 swatch.Background = new SolidColorBrush(e.NewColor);
@@ -150,8 +159,8 @@ public sealed partial class ProjectPage : UserControl, IPage
             };
             button.Flyout = new Flyout { Content = picker, Placement = FlyoutPlacementMode.Left };
         }
-        Paint(ProgressColorButton, ProgressColorSwatch, s.ProgressColor, c => s.ProgressColor = c);
-        Paint(ProgressTrackColorButton, ProgressTrackColorSwatch, s.ProgressTrackColor, c => s.ProgressTrackColor = c);
+        Paint(ProgressColorButton, ProgressColorSwatch, () => s.ProgressColor, c => s.ProgressColor = c);
+        Paint(ProgressTrackColorButton, ProgressTrackColorSwatch, () => s.ProgressTrackColor, c => s.ProgressTrackColor = c);
 
         foreach (var box in new[] { SecondsBox, TransitionSecondsBox, EndHoldBox, LongestGapBox })
             box.NumberFormatter = new DecimalFormatter([LanguageTag], L.Culture.Name[^2..])
@@ -159,9 +168,42 @@ public sealed partial class ProjectPage : UserControl, IPage
                 FractionDigits = 0,
                 NumberRounder = new IncrementNumberRounder { Increment = 0.01 },
             };
-        _updating = true;
-        ThresholdSlider.Value = s.SimilarityThreshold;
-        _updating = false;
+        Refresh(() =>
+        {
+            _updating = true;
+            ThresholdSlider.Value = s.SimilarityThreshold;
+            _updating = false;
+        });
+
+        void Refresh(Action show)
+        {
+            show();
+            _refresh.Add(show);
+        }
+    }
+
+    // ---- Undo and shortcuts ----
+
+    private string WithKey(string text, string key) => $"{text} ({key})";
+
+    private void OnRestored()
+    {
+        _thresholdDelay.Stop();
+        foreach (var show in _refresh) show();
+        UpdateOptions();
+    }
+
+    private void OnUndo(object sender, RoutedEventArgs e) => Vm.Undo();
+    private void OnRedo(object sender, RoutedEventArgs e) => Vm.Redo();
+
+    private void OnShortcut(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        args.Handled = true;
+        if (_window.IsFullScreen || _renaming || Shortcuts.DialogIsOpen(XamlRoot)) return;
+        if (sender.Key == VirtualKey.F2) OnRename(this, new());
+        else if (Shortcuts.IsTyping(XamlRoot)) args.Handled = false; // The text box has its own undo.
+        else if (sender.Key == VirtualKey.Y || sender.Modifiers.HasFlag(VirtualKeyModifiers.Shift)) Vm.Redo();
+        else Vm.Undo();
     }
 
     private void OnSettingChanged(object? sender, PropertyChangedEventArgs e)
@@ -236,7 +278,7 @@ public sealed partial class ProjectPage : UserControl, IPage
         _thresholdDelay.Start();
     }
 
-    private void OnClearDates(object sender, RoutedEventArgs e) => Settings.FromDate = Settings.ToDate = null;
+    private void OnClearDates(object sender, RoutedEventArgs e) => Vm.ChangeTogether(() => Settings.FromDate = Settings.ToDate = null);
     private void OnClearManual(object sender, RoutedEventArgs e) => Vm.ClearManual();
 
     // ---- Folder, references and messages ----
@@ -248,6 +290,9 @@ public sealed partial class ProjectPage : UserControl, IPage
         BusyBar.IsIndeterminate = Vm.BusyProgress == 0;
         BusyBar.Value = Vm.BusyProgress;
         CheckButton.IsEnabled = AddButton.IsEnabled = !Vm.IsAdding;
+        DuplicateItem.IsEnabled = !Vm.IsAdding && Vm.Project is { Images.Count: > 0 }; // Without photos it is not saved.
+        (UndoButton.IsEnabled, RedoButton.IsEnabled) = (Vm.CanUndo, Vm.CanRedo);
+        Saved.Show(Vm.SaveState, L);
         ReanalyzeButton.IsEnabled = Vm.BusyText is null;
         if (e.PropertyName is null or nameof(MainViewModel.Message)) ShowMessage();
         UpdateEmptyState();
@@ -344,7 +389,9 @@ public sealed partial class ProjectPage : UserControl, IPage
 
     private async void OnRename(object sender, RoutedEventArgs e)
     {
-        if (await RenameDialog.AskAsync(XamlRoot, L, Vm.Project!.Name) is { } name) Vm.Rename(name);
+        _renaming = true;
+        try { if (await RenameDialog.AskAsync(XamlRoot, L, Vm.Project!.Name) is { } name) Vm.Rename(name); }
+        finally { _renaming = false; }
     }
 
     private void OnSaveDefaults(object sender, RoutedEventArgs e)
@@ -354,6 +401,18 @@ public sealed partial class ProjectPage : UserControl, IPage
         Vm.App.Defaults = defaults;
         AppData.SaveSettings(Vm.App);
         Vm.Message = new(MessageKind.Success, L.DefaultsSaved);
+    }
+
+    private async void OnDuplicate(object sender, RoutedEventArgs e)
+    {
+        _player.Pause();
+        DuplicateItem.IsEnabled = false; // One copy at a time.
+        try { await _window.OpenProjectAsync(await Vm.DuplicateAsync(Vm.Project!.Id, Vm.Project.Name)); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            DuplicateItem.IsEnabled = true;
+            Vm.Message = new(MessageKind.Error, $"{L.SaveFailed} {ex.Message}");
+        }
     }
 
     private async void OnBackup(object sender, RoutedEventArgs e)
@@ -499,7 +558,13 @@ public sealed partial class ProjectPage : UserControl, IPage
     private void OnPreviewKeyDown(object sender, KeyRoutedEventArgs e)
     {
         bool full = _window.IsFullScreen;
-        if (e.Key == VirtualKey.F11 && (full || Vm.Sequence.Count > 0)) ToggleFullScreen();
+        // A number box keeps the focus after a change, and its text box would only undo the text.
+        if (!full && Shortcuts.UndoKey(e.Key) is { } undo && !Shortcuts.IsTyping(XamlRoot))
+        {
+            if (undo) Vm.Undo();
+            else Vm.Redo();
+        }
+        else if (e.Key == VirtualKey.F11 && (full || Vm.Sequence.Count > 0)) ToggleFullScreen();
         else if (e.Key == VirtualKey.Escape && full) ToggleFullScreen();
         // Elsewhere these keys belong to the focused control.
         else if (full || ReferenceEquals(e.OriginalSource, Canvas))

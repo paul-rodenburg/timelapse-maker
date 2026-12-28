@@ -115,6 +115,18 @@ public sealed partial class TimelapseSettings : ObservableObject
 
     public TimelapseSettings Clone() => FromJson(ToJson());
 
+    /// <summary>Takes over all values, and notifies only about the ones that differ.</summary>
+    public void CopyFrom(TimelapseSettings other)
+    {
+        foreach (var p in typeof(TimelapseSettings).GetProperties())
+        {
+            if (!p.CanWrite) continue;
+            var value = p.GetValue(other);
+            if (p.Name == nameof(Stamp) && JsonSerializer.Serialize(Stamp, CoreJson.Options) == JsonSerializer.Serialize(other.Stamp, CoreJson.Options)) continue;
+            p.SetValue(this, value);
+        }
+    }
+
     public string ToJson() => JsonSerializer.Serialize(this, CoreJson.Options);
 
     /// <summary>Reads settings; missing, damaged or out-of-range values fall back to something valid.</summary>
