@@ -10,15 +10,20 @@ namespace TimelapseMaker;
 public enum MessageKind { Info, Success, Error }
 
 /// <param name="Video">An exported video the message is about.</param>
-public sealed record AppMessage(MessageKind Kind, string Text, string? Video = null);
+/// <param name="OffersRelink">Shows a button to look for the missing photos.</param>
+public sealed record AppMessage(MessageKind Kind, string Text, string? Video = null, bool OffersRelink = false);
 
 /// <summary>State that outlives the pages: app settings, the open project, its sequence and the export.</summary>
 public sealed partial class MainViewModel : ObservableObject
 {
     private readonly ProjectStore _store;
     private readonly DispatcherQueueTimer _saveTimer;
-    private CancellationTokenSource _add = new(), _compare = new(), _export = new();
+    private readonly DispatcherQueueTimer _alignTimer;
+    private readonly FolderWatcher _watcher;
+    private CancellationTokenSource _add = new(), _compare = new(), _align = new(), _export = new();
     private bool _dirty, _newFingerprints;
+    private bool _comparing;
+    private bool _opened; // The photos of the open project have been compared once.
 
     public MainViewModel(AppSettings app, ProjectStore store)
     {
@@ -27,6 +32,13 @@ public sealed partial class MainViewModel : ObservableObject
         _saveTimer.Interval = TimeSpan.FromSeconds(1);
         _saveTimer.IsRepeating = false;
         _saveTimer.Tick += (_, _) => Save();
+        // The sequence changes many times while a slider moves; aligning waits until that is over.
+        _alignTimer = DispatcherQueue.GetForCurrentThread().CreateTimer();
+        _alignTimer.Interval = TimeSpan.FromMilliseconds(600);
+        _alignTimer.IsRepeating = false;
+        _alignTimer.Tick += (_, _) => _ = AlignAsync();
+        _watcher = new(OnPhotosAppeared);
+        app.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(AppSettings.WatchFolders)) UpdateWatcher(); };
     }
 
     public AppSettings App { get; }
@@ -46,6 +58,9 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>Photos are being added; adding more has to wait.</summary>
     public bool IsAdding { get; private set; }
 
+    /// <summary>Photos of the timelapse still have to be aligned, or that is happening now.</summary>
+    public bool IsAlignPending { get; private set; }
+
     /// <summary>Text for work in progress, or null when idle.</summary>
     [ObservableProperty] public partial string? BusyText { get; private set; }
     [ObservableProperty] public partial double BusyProgress { get; private set; }
@@ -53,6 +68,9 @@ public sealed partial class MainViewModel : ObservableObject
 
     /// <summary>The images or their order changed.</summary>
     public event Action? SequenceChanged;
+
+    /// <summary>Aligning started, or finished with other positions for the photos.</summary>
+    public event Action? AlignChanged;
 
     /// <summary>Another project was opened, or the open one was renamed or closed.</summary>
     public event Action? ProjectChanged;
@@ -72,7 +90,7 @@ public sealed partial class MainViewModel : ObservableObject
         return AddAsync(sources);
     }
 
-    private string UniqueName(string name)
+    public string UniqueName(string name)
     {
         var used = _store.List().Projects.Select(p => p.Name).ToHashSet(StringComparer.CurrentCultureIgnoreCase);
         var result = name;
@@ -99,7 +117,8 @@ public sealed partial class MainViewModel : ObservableObject
         if (App.CheckForNewOnOpen && project.Sources.Any(s => s.IsFolder)) await CheckForNewAsync(quiet: true);
         else await CompareAsync();
         int missing = project.Images.Count(i => i.Missing);
-        if (missing > 0 && project == Project && Message is null) Message = new(MessageKind.Info, L.Format(L.MissingPhotos, missing));
+        if (missing > 0 && project == Project && Message is null)
+            Message = new(MessageKind.Info, L.Format(L.MissingPhotos, missing), OffersRelink: true);
     }
 
     public void Rename(string name)
@@ -122,6 +141,7 @@ public sealed partial class MainViewModel : ObservableObject
         Save();
         _add.Cancel();
         _compare.Cancel();
+        _align.Cancel();
         IsAdding = false;
         BusyText = null;
         Message = null;
@@ -129,10 +149,21 @@ public sealed partial class MainViewModel : ObservableObject
         Project = project;
         if (project is not null) project.Settings.PropertyChanged += OnSettingChanged;
         CurrentIndex = 0;
-        _newFingerprints = false;
+        _newFingerprints = _opened = _comparing = false;
         RefreshReferenceItems();
         Rebuild();
+        UpdateWatcher();
         ProjectChanged?.Invoke();
+    }
+
+    // ---- Watching folders ----
+
+    private void UpdateWatcher() => _watcher.Watch(App.WatchFolders ? Project?.Sources ?? [] : []);
+
+    private void OnPhotosAppeared()
+    {
+        if (IsAdding) _watcher.Restart(); // Look again when the current import is done.
+        else _ = CheckForNewAsync(quiet: true);
     }
 
     private void MarkDirty()
@@ -170,6 +201,9 @@ public sealed partial class MainViewModel : ObservableObject
                 or nameof(TimelapseSettings.FromDate) or nameof(TimelapseSettings.ToDate):
                 Rebuild();
                 break;
+            case nameof(TimelapseSettings.AutoAlign):
+                ScheduleAlign();
+                break;
         }
         MarkDirty();
     }
@@ -191,8 +225,12 @@ public sealed partial class MainViewModel : ObservableObject
     private async Task AddAsync(Func<Project, IProgress<(int, int)>, CancellationToken, Task<AddResult>> add, bool quiet)
     {
         if (Project is not { } project || IsAdding) return;
+        bool isFirst = !_opened;
+        _opened = true;
         IsAdding = true;
-        Message = null;
+        if (!quiet) Message = null;
+        _align.Cancel();
+        bool comparing = _comparing;
         _compare.Cancel(); // Started again below, with the new photos included.
         var ct = Restart(ref _add);
         SetBusy(L.Scanning, 0, 0);
@@ -202,6 +240,17 @@ public sealed partial class MainViewModel : ObservableObject
         if (ct.IsCancellationRequested) return;
         IsAdding = false;
         BusyText = null;
+        UpdateWatcher();
+        if (quiet && result.Added.Count == 0 && result.Replaced == 0 && result.UnavailableFolders.Count == 0 && !comparing && !isFirst)
+        {
+            ScheduleAlign(); // Nothing changed.
+            return;
+        }
+        if (result.UnavailableFolders.Count > 0)
+        {
+            await project.RefreshMissingAsync(); // The folder may have moved.
+            if (project != Project) return;
+        }
         MarkDirty();
         Rebuild();
         await CompareAsync();
@@ -214,7 +263,8 @@ public sealed partial class MainViewModel : ObservableObject
         if (result.Unreadable > 0 && (!quiet || result.Added.Count > 0)) parts.Add(L.Format(L.Unreadable, result.Unreadable));
         if (result.UnavailableFolders.Count > 0) parts.Add(L.Format(L.FolderUnavailable, string.Join(", ", result.UnavailableFolders)));
         if (parts.Count > 0)
-            Message = new(result.UnavailableFolders.Count > 0 ? MessageKind.Error : MessageKind.Info, string.Join(" ", parts));
+            Message = new(result.UnavailableFolders.Count > 0 ? MessageKind.Error : MessageKind.Info, string.Join(" ", parts),
+                OffersRelink: project.Images.Exists(i => i.Missing));
     }
 
     public async Task AddReferencesAsync(IEnumerable<string> paths)
@@ -264,13 +314,16 @@ public sealed partial class MainViewModel : ObservableObject
     private async Task CompareAsync()
     {
         if (Project is not { } project) return;
+        _align.Cancel(); // Started again by the rebuild below.
         var ct = Restart(ref _compare);
+        _comparing = true;
         try
         {
             if (await project.CompareAsync(ProgressFor(L.Comparing, ct), ct) > 0) _newFingerprints = true;
         }
         catch (OperationCanceledException) { return; } // A newer comparison or another project took over.
         if (ct.IsCancellationRequested) return;
+        _comparing = false;
         BusyText = null;
         Rebuild();
         MarkDirty();
@@ -290,6 +343,77 @@ public sealed partial class MainViewModel : ObservableObject
         Sequence = Project?.Sequence() ?? [];
         LeftOut = Project?.Rejected() ?? [];
         SequenceChanged?.Invoke();
+        ScheduleAlign();
+    }
+
+    // ---- Auto-align ----
+
+    private void ScheduleAlign()
+    {
+        _align.Cancel();
+        _alignTimer.Stop();
+        bool pending = Project?.Settings.AutoAlign == true && Aligner.NeedsWork(Sequence);
+        if (pending) _alignTimer.Start();
+        if (pending == IsAlignPending) return;
+        IsAlignPending = pending;
+        AlignChanged?.Invoke();
+    }
+
+    private async Task AlignAsync()
+    {
+        if (Project is not { } project || IsAdding || BusyText is not null) return; // Scheduled again when that is done.
+        var ct = Restart(ref _align);
+        var settings = project.Settings;
+        var images = Sequence.OrderBy(i => i.GetDate(settings.DateSource).Date).ToList();
+        SetBusy(L.Aligning, 0, 0);
+        string? problem = null;
+        try { await Aligner.AlignAsync(images, ProgressFor(L.Aligning, ct), ct); }
+        catch (OperationCanceledException) { }
+        catch (Exception e)
+        {
+            problem = $"{L.AlignFailed} {e.Message}";
+            foreach (var image in images) image.AlignChecked = true; // Do not try the same thing forever.
+        }
+        if (ct.IsCancellationRequested)
+        {
+            // Whatever took over shows its own progress, except when aligning was simply turned off.
+            if (project == Project && !IsAdding && BusyText == L.Aligning) BusyText = null;
+            return;
+        }
+        // The positions are relative to these photos only, so others have to be aligned when they join in.
+        foreach (var image in project.Images.Except(images)) (image.AlignChecked, image.Pose) = (false, null);
+        IsAlignPending = false;
+        BusyText = null;
+        MarkDirty();
+        if (problem is not null) Message = new(MessageKind.Error, problem);
+        AlignChanged?.Invoke();
+    }
+
+    /// <summary>Looks for missing photos in the folder they were moved to.</summary>
+    public async Task RelinkAsync(string folder)
+    {
+        if (Project is not { } project || IsAdding) return;
+        Message = null;
+        int found;
+        try { found = await project.RelinkAsync(folder); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Message = new(MessageKind.Error, e.Message);
+            return;
+        }
+        if (project != Project) return;
+        if (found > 0)
+        {
+            _newFingerprints = true; // They are stored by path.
+            MarkDirty();
+            RefreshReferenceItems();
+            UpdateWatcher();
+            await CompareAsync();
+        }
+        int missing = project.Images.Count(i => i.Missing);
+        var text = found == 0 ? L.RelinkNone : L.Format(L.RelinkDone, found);
+        if (missing > 0) text += " " + L.Format(L.MissingPhotos, missing);
+        Message = new(found == 0 ? MessageKind.Error : MessageKind.Success, text, OffersRelink: missing > 0);
     }
 
     // ---- Export ----

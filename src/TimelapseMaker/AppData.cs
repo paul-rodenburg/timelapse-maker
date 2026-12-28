@@ -10,6 +10,12 @@ internal static class AppData
         ? other
         : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TimelapseMaker");
 
+    /// <summary>A folder with releases to use instead of GitHub. Only for tests, so it needs a test folder for the data too.</summary>
+    public static string? TestReleases { get; } = Environment.GetEnvironmentVariable("TIMELAPSEMAKER_DATA") is { Length: > 0 }
+        && Environment.GetEnvironmentVariable("TIMELAPSEMAKER_RELEASES") is { Length: > 0 } folder ? folder : null;
+
+    public static string Version { get; } = typeof(AppData).Assembly.GetName().Version!.ToString(3);
+
     private static readonly string SettingsFile = Path.Combine(Folder, "settings.json");
 
     public static ProjectStore Projects { get; } = new(Path.Combine(Folder, "Projects"));

@@ -6,7 +6,8 @@ namespace TimelapseMaker.Core;
 /// <summary>A folder or single photo that was added to a project.</summary>
 public sealed record PhotoSource(string Path, bool IsFolder, bool IncludeSubfolders);
 
-public sealed record AddResult(IReadOnlyList<ImageItem> Added, int Unreadable, IReadOnlyList<string> UnavailableFolders);
+/// <param name="Replaced">DNG photos in the project that made way for the JPEG of the same photo.</param>
+public sealed record AddResult(IReadOnlyList<ImageItem> Added, int Unreadable, IReadOnlyList<string> UnavailableFolders, int Replaced);
 
 /// <summary>
 /// A saved timelapse: its photos, reference images and settings. Photos that have been compared get locked as soon as
@@ -44,6 +45,7 @@ public sealed class Project
         var added = sources.ToList();
         var unavailable = new List<string>();
         var known = Images.Select(i => i.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var normal = Images.Where(i => !i.Missing && !RawImage.IsRaw(i.Path)).Select(i => WithoutExtension(i.Path)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var files = await Task.Run(() =>
         {
             var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -55,6 +57,7 @@ public sealed class Project
                     catch (Exception e) when (e is IOException or UnauthorizedAccessException) { unavailable.Add(source.Path); }
                 }
             found.ExceptWith(known);
+            found.RemoveWhere(f => RawImage.IsRaw(f) && normal.Contains(WithoutExtension(f))); // No need to read these.
             return found;
         }, ct);
 
@@ -66,6 +69,7 @@ public sealed class Project
             Sources.RemoveAll(s => string.Equals(s.Path, source.Path, StringComparison.OrdinalIgnoreCase));
             Sources.Add(source);
         }
+        int replaced = PreferNormalPhotos(result.Images);
         if (result.Images.Count > 0)
         {
             Lock();
@@ -73,7 +77,48 @@ public sealed class Project
             foreach (var image in result.Images) image.Batch = Batch;
             Images.AddRange(result.Images);
         }
-        return new(result.Images, result.Unreadable, unavailable);
+        return new(result.Images, result.Unreadable, unavailable, replaced);
+    }
+
+    private static string WithoutExtension(string path) => Path.ChangeExtension(path, null);
+
+    /// <summary>
+    /// Cameras often save a photo both as DNG and as JPEG. The JPEG already has the colors the camera intended, so it
+    /// always wins, also when the DNG came first. A JPEG that cannot be read is not in the lists, so its DNG stays.
+    /// </summary>
+    /// <param name="added">New photos, which are not in the project yet.</param>
+    /// <returns>The number of DNG photos that were in the project and made way.</returns>
+    private int PreferNormalPhotos(List<ImageItem> added)
+    {
+        var byPath = new Dictionary<string, ImageItem>(StringComparer.OrdinalIgnoreCase);
+        var byShot = new Dictionary<(string Name, DateTime Taken), ImageItem>();
+        static (string, DateTime) Shot(ImageItem i) => (Path.GetFileNameWithoutExtension(i.Path).ToUpperInvariant(), i.DateTaken!.Value);
+        foreach (var image in Images.Where(i => !i.Missing).Concat(added).Where(i => !RawImage.IsRaw(i.Path)))
+        {
+            byPath.TryAdd(WithoutExtension(image.Path), image);
+            if (image.DateTaken is not null) byShot.TryAdd(Shot(image), image);
+        }
+        // Next to each other the name is enough. In separate folders the time must be the same too, as cameras reuse names.
+        ImageItem? Normal(ImageItem i) => !RawImage.IsRaw(i.Path) ? null
+            : byPath.GetValueOrDefault(WithoutExtension(i.Path)) ?? (i.DateTaken is null ? null : byShot.GetValueOrDefault(Shot(i)));
+
+        added.RemoveAll(i => Normal(i) is not null);
+        int replaced = 0;
+        for (int n = Images.Count - 1; n >= 0; n--)
+        {
+            var raw = Images[n];
+            if (Normal(raw) is not { } image) continue;
+            replaced++;
+            if (image.Manual == ManualChoice.None) image.Manual = raw.Manual;
+            if (added.Remove(image))
+            {
+                // It is the same photo, so what was decided about it stays.
+                (image.Batch, image.Similarity, image.Accepted, image.Locked) = (raw.Batch, raw.Similarity, raw.Accepted, raw.Locked);
+                Images[n] = image;
+            }
+            else Images.RemoveAt(n);
+        }
+        return replaced;
     }
 
     /// <summary>Looks for photos that have appeared in the folders of this project since the last time.</summary>
@@ -140,9 +185,64 @@ public sealed class Project
         foreach (var image in Images) image.Locked = false;
     }
 
+    /// <summary>Finds missing photos in another folder, by name and size, for example after they were moved.</summary>
+    /// <returns>The number of photos and reference images that were found.</returns>
+    public async Task<int> RelinkAsync(string folder)
+    {
+        await RefreshMissingAsync();
+        var missing = Images.Concat(References).Distinct().Where(i => i.Missing).ToList();
+        if (missing.Count == 0) return 0;
+        var used = Images.Where(i => !i.Missing).Select(i => i.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var sources = Sources.ToList();
+        var (found, moved) = await Task.Run(() =>
+        {
+            var byName = ImageScanner.ListImages(folder, recursive: true).ToLookup(p => Path.GetFileName(p), StringComparer.OrdinalIgnoreCase);
+            var found = new Dictionary<ImageItem, string>();
+            // The same photo can be both in the timelapse and a reference.
+            foreach (var same in missing.GroupBy(i => i.Path, StringComparer.OrdinalIgnoreCase))
+            {
+                var match = byName[Path.GetFileName(same.Key)].Where(p => !used.Contains(p) && new FileInfo(p).Length == same.First().FileSize)
+                    // Cameras reuse names, so prefer the file whose folders are the same as before.
+                    .OrderByDescending(p => SharedEnd(p, same.Key)).FirstOrDefault();
+                if (match is null) continue;
+                used.Add(match);
+                foreach (var item in same) found[item] = match;
+            }
+
+            var moved = new Dictionary<PhotoSource, string>();
+            foreach (var source in sources.Where(s => s.IsFolder && !Directory.Exists(s.Path)))
+            {
+                // Everything after the source folder is the same in both places, so the rest is its new location.
+                var root = Path.TrimEndingDirectorySeparator(source.Path) + Path.DirectorySeparatorChar;
+                var target = found.Where(f => f.Key.Path.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+                    .Select(f => (Now: f.Value, Tail: Path.DirectorySeparatorChar + f.Key.Path[root.Length..]))
+                    .Where(f => f.Now.EndsWith(f.Tail, StringComparison.OrdinalIgnoreCase)).Select(f => f.Now[..^f.Tail.Length])
+                    .GroupBy(p => p, StringComparer.OrdinalIgnoreCase).MaxBy(g => g.Count());
+                if (target is not null) moved[source] = target.Key;
+            }
+            return (found, moved);
+        });
+        foreach (var (item, path) in found) (item.Path, item.Missing) = (path, false);
+        foreach (var (source, path) in moved)
+        {
+            Sources.Remove(source);
+            if (!Sources.Any(s => string.Equals(s.Path, path, StringComparison.OrdinalIgnoreCase))) Sources.Add(source with { Path = path });
+        }
+        // Photos that were added one by one.
+        foreach (var source in Sources.Where(s => !s.IsFolder && !File.Exists(s.Path)).ToList()) Sources.Remove(source);
+        return found.Count;
+    }
+
+    private static int SharedEnd(string a, string b)
+    {
+        int n = 0;
+        while (n < a.Length && n < b.Length && char.ToUpperInvariant(a[^(n + 1)]) == char.ToUpperInvariant(b[^(n + 1)])) n++;
+        return n;
+    }
+
     public async Task RefreshMissingAsync()
     {
-        var images = Images.ToList();
+        var images = Images.Concat(References).ToList();
         var missing = await Task.Run(() => images.ConvertAll(i => !File.Exists(i.Path)));
         for (int i = 0; i < images.Count; i++) images[i].Missing = missing[i];
     }

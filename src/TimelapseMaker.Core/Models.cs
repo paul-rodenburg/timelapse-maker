@@ -16,6 +16,10 @@ public enum Resolution { P720, P1080, P1440, P2160 }
 public enum FrameRate { Fps24, Fps25, Fps30, Fps60 }
 public enum VideoQuality { Small, Normal, High }
 public enum VideoCodec { H264, Hevc }
+public enum AlignEdges { Blur, Background }
+public enum ProgressLook { Bar, Marker, Timeline }
+public enum ProgressPlace { Bottom, Top }
+public enum ProgressFollows { Time, Dates }
 public enum AppLanguage { System, English, Dutch }
 public enum AppTheme { System, Light, Dark }
 
@@ -35,12 +39,19 @@ public sealed record GeoPoint(double Latitude, double Longitude, double? Altitud
         double z = Altitude is { } a && other.Altitude is { } b ? (a - b) * 0.5 : 0;
         return Math.Sqrt(x * x + y * y + z * z);
     }
+
+    /// <summary>Returns null for impossible values, and for the zeros that cameras without a fix may write.</summary>
+    public static GeoPoint? Create(double latitude, double longitude, double? altitude) =>
+        double.IsNaN(latitude) || double.IsNaN(longitude) || (latitude == 0 && longitude == 0)
+        || Math.Abs(latitude) > 90 || Math.Abs(longitude) > 180
+            ? null : new(latitude, longitude, altitude is { } m && double.IsFinite(m) ? m : null);
 }
 
 /// <summary>A photo in a project, with its dates, location and the outcome of the similarity check.</summary>
 public sealed class ImageItem
 {
-    public required string Path { get; init; }
+    /// <summary>Changes only when a moved photo is found again.</summary>
+    public required string Path { get; set; }
     public DateTime? DateTaken { get; init; }
     public DateTime? FileNameDate { get; init; }
     public DateTime FileCreated { get; init; }
@@ -58,6 +69,10 @@ public sealed class ImageItem
 
     /// <summary>Number of the import that brought this photo in; the highest one marks the new photos.</summary>
     public int Batch { get; set; }
+
+    /// <summary>Whether auto-align has looked at this photo; <see cref="Pose"/> stays empty when it found no match.</summary>
+    public bool AlignChecked { get; set; }
+    public AlignPose? Pose { get; set; }
 
     /// <summary>Visual fingerprint; computed only when reference images are used, and stored separately.</summary>
     [JsonIgnore] public ImageFeatures? Features { get; set; }

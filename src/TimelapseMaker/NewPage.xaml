@@ -18,13 +18,13 @@
                     <TextBlock Text="{x:Bind L.DropText}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"
                                TextAlignment="Center" Margin="0,7,0,24" HorizontalAlignment="Center" />
                     <StackPanel Orientation="Horizontal" Spacing="12" HorizontalAlignment="Center">
-                        <Button Click="OnSelectFolder" Padding="20,10" Style="{StaticResource AccentButtonStyle}">
+                        <Button Click="OnSelectFolder" Padding="20,10" Style="{StaticResource AccentButtonStyle}" AutomationProperties.Name="{x:Bind L.SelectFolder}">
                             <StackPanel Orientation="Horizontal" Spacing="9">
                                 <FontIcon Glyph="&#xE8B7;" FontSize="16" />
                                 <TextBlock Text="{x:Bind L.SelectFolder}" />
                             </StackPanel>
                         </Button>
-                        <Button Click="OnSelectPhotos" Padding="20,10">
+                        <Button Click="OnSelectPhotos" Padding="20,10" AutomationProperties.Name="{x:Bind L.SelectPhotos}">
                             <StackPanel Orientation="Horizontal" Spacing="9">
                                 <FontIcon Glyph="&#xE91B;" FontSize="16" />
                                 <TextBlock Text="{x:Bind L.SelectPhotos}" />

@@ -8,12 +8,20 @@
                 <TextBlock Text="{x:Bind L.NavProjects}" Style="{StaticResource TitleTextBlockStyle}" />
                 <TextBlock Text="{x:Bind L.ProjectsText}" Style="{StaticResource Secondary}" />
             </StackPanel>
-            <Button Grid.Column="1" Style="{StaticResource AccentButtonStyle}" VerticalAlignment="Center" Click="OnNew">
-                <StackPanel Orientation="Horizontal" Spacing="8">
-                    <FontIcon Glyph="&#xE710;" FontSize="15" />
-                    <TextBlock Text="{x:Bind L.NavNew}" />
-                </StackPanel>
-            </Button>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <Button Click="OnRestore" AutomationProperties.Name="{x:Bind L.BackupRestore}">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon Glyph="&#xE777;" FontSize="15" />
+                        <TextBlock Text="{x:Bind L.BackupRestore}" />
+                    </StackPanel>
+                </Button>
+                <Button Style="{StaticResource AccentButtonStyle}" Click="OnNew" AutomationProperties.Name="{x:Bind L.NavNew}">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon Glyph="&#xE710;" FontSize="15" />
+                        <TextBlock Text="{x:Bind L.NavNew}" />
+                    </StackPanel>
+                </Button>
+            </StackPanel>
         </Grid>
         <InfoBar x:Name="MessageBar" Grid.Row="1" Severity="Error" />
         <ListView x:Name="List" Grid.Row="2" SelectionMode="None" IsItemClickEnabled="True" ItemClick="OnOpen"
@@ -43,6 +51,7 @@
                                 <MenuFlyout>
                                     <MenuFlyoutItem Text="{x:Bind OpenText}" Tag="{x:Bind}" Click="OnOpenMenu" />
                                     <MenuFlyoutItem Text="{x:Bind RenameText}" Tag="{x:Bind}" Click="OnRename" />
+                                    <MenuFlyoutItem Text="{x:Bind BackupText}" Tag="{x:Bind}" Click="OnBackup" />
                                     <MenuFlyoutSeparator />
                                     <MenuFlyoutItem Text="{x:Bind DeleteText}" Tag="{x:Bind}" Click="OnDelete" />
                                 </MenuFlyout>

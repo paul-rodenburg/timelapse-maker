@@ -8,10 +8,9 @@ public partial class App : Application
 {
     private MainWindow? _window;
 
-    public App()
+    public App(AppSettings settings)
     {
         UnhandledException += (_, e) => AppData.LogError(e.Exception);
-        var settings = AppData.LoadSettings();
         // Texts inside standard controls, such as the color picker, follow this; it only works before the first window.
         ApplicationLanguages.PrimaryLanguageOverride = Strings.For(settings.Language).Culture.Name;
         Settings = settings;

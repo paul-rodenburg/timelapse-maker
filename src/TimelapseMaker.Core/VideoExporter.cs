@@ -55,7 +55,7 @@ public static class VideoExporter
     {
         var (width, height) = s.FrameSize;
         int fps = s.Fps;
-        var timeline = new Timeline(images.Count, s);
+        var timeline = new Timeline(images, s);
         int frameCount = timeline.FrameCount(fps);
 
         using var device = new CanvasDevice();
@@ -150,11 +150,14 @@ public static class VideoExporter
     private sealed class FrameSource(CanvasDevice device, IReadOnlyList<ImageItem> images, TimelapseSettings s,
         CultureInfo culture, Timeline timeline) : IDisposable
     {
-        private readonly FrameCache _cache = new(device, s.FrameSize.Width, s.FrameSize.Height, s.FitMode);
+        private readonly FrameCache _cache = new(device, s.FrameSize.Width, s.FrameSize.Height, s);
         private readonly CanvasRenderTarget _target = new(device, s.FrameSize.Width, s.FrameSize.Height, 96);
         private readonly DateTime _first = images.Min(i => i.GetDate(s.DateSource).Date);
+        // Taken now, because the project may be aligned again while the export runs.
+        private readonly AlignPose?[] _poses = images.Select(i => i.Pose).ToArray();
+        private readonly ProgressTrack? _progress = s.ShowProgress ? new(images, timeline, s, culture) : null;
         private readonly HashSet<int> _failed = [];
-        private TimelinePosition? _last;
+        private (TimelinePosition, double)? _last;
         private byte[] _pixels = [];
         private int _lastGood = -1;
 
@@ -163,7 +166,8 @@ public static class VideoExporter
         public async Task<byte[]> RenderAsync(double seconds)
         {
             var position = timeline.At(seconds);
-            if (position == _last) return _pixels;
+            double progress = _progress?.At(seconds) ?? 0;
+            if ((position, progress) == _last) return _pixels;
 
             int index = position.Index;
             var window = Enumerable.Range(index, Math.Min(PrefetchCount, images.Count - index)).ToList();
@@ -184,10 +188,14 @@ public static class VideoExporter
             var dated = position.Blend >= 0.5f && next is not null ? images[index + 1]
                 : _lastGood >= 0 ? images[_lastGood] : images[index];
             using (var ds = _target.CreateDrawingSession())
-                FrameRenderer.Draw(ds, s.FrameSize.Width, s.FrameSize.Height, s, current, next, position.Blend,
+            {
+                FrameRenderer.Draw(ds, s.FrameSize.Width, s.FrameSize.Height, s,
+                    new(current, _poses[_lastGood >= 0 ? _lastGood : index]), new(next, next is null ? null : _poses[index + 1]), position.Blend,
                     s.Stamp.TextFor(dated.GetDate(s.DateSource).Date, _first, culture));
+                _progress?.Draw(ds, s.FrameSize.Width, s.FrameSize.Height, progress);
+            }
             _pixels = Nv12.FromBgra(_target.GetPixelBytes(), s.FrameSize.Width, s.FrameSize.Height);
-            _last = position;
+            _last = (position, progress);
             return _pixels;
         }
 

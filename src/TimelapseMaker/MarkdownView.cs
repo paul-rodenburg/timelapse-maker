@@ -1,0 +1,107 @@
+using Markdig;
+using Markdig.Syntax;
+using Markdig.Syntax.Inlines;
+using Microsoft.UI.Text;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Documents;
+using Microsoft.UI.Xaml.Media;
+using FontStyle = Windows.UI.Text.FontStyle;
+
+namespace TimelapseMaker;
+
+/// <summary>Shows release notes as native text. Never runs HTML, loads images or follows links.</summary>
+internal static class MarkdownView
+{
+    private static readonly MarkdownPipeline Pipeline = new MarkdownPipelineBuilder().DisableHtml().Build();
+
+    public static FrameworkElement Render(string markdown) => Blocks(Markdown.Parse(markdown, Pipeline));
+
+    private static StackPanel Blocks(ContainerBlock blocks)
+    {
+        var panel = new StackPanel { Spacing = 8 };
+        foreach (var block in blocks)
+        {
+            if (block is ListBlock list)
+            {
+                int number = int.TryParse(list.OrderedStart, out var start) ? start : 1;
+                foreach (var item in list.OfType<ListItemBlock>())
+                {
+                    var row = new Grid { ColumnSpacing = 5 };
+                    row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                    row.ColumnDefinitions.Add(new ColumnDefinition { Width = new(1, GridUnitType.Star) });
+                    row.Children.Add(new TextBlock { Text = list.IsOrdered ? $"{number++}." : "•" });
+                    var content = Blocks(item);
+                    Grid.SetColumn(content, 1);
+                    row.Children.Add(content);
+                    panel.Children.Add(row);
+                }
+            }
+            else if (block is QuoteBlock quote)
+            {
+                panel.Children.Add(new Border
+                {
+                    BorderThickness = new Thickness(3, 0, 0, 0), Padding = new Thickness(12, 0, 0, 0),
+                    BorderBrush = (Brush)Application.Current.Resources["AccentTextFillColorPrimaryBrush"],
+                    Child = Blocks(quote)
+                });
+            }
+            else if (block is LeafBlock leaf)
+            {
+                var text = new TextBlock { TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true };
+                if (leaf is HeadingBlock heading)
+                {
+                    text.FontWeight = FontWeights.SemiBold;
+                    text.FontSize = Math.Max(16, 26 - heading.Level * 2);
+                }
+                if (leaf is CodeBlock code)
+                {
+                    text.FontFamily = new FontFamily("Consolas");
+                    text.Text = code.Lines.ToString();
+                }
+                else if (leaf.Inline != null) AddInlines(text.Inlines, leaf.Inline);
+                else continue;
+                panel.Children.Add(text);
+            }
+        }
+        return panel;
+    }
+
+    private static void AddInlines(InlineCollection target, ContainerInline container)
+    {
+        foreach (var item in container)
+        {
+            switch (item)
+            {
+                case LiteralInline literal:
+                    target.Add(new Run { Text = literal.Content.ToString() });
+                    break;
+                case HtmlEntityInline entity:
+                    target.Add(new Run { Text = entity.Transcoded.ToString() });
+                    break;
+                case CodeInline code:
+                    target.Add(new Run { Text = code.Content, FontFamily = new FontFamily("Consolas") });
+                    break;
+                case LineBreakInline { IsHard: true }:
+                    target.Add(new LineBreak());
+                    break;
+                case LineBreakInline:
+                    target.Add(new Run { Text = " " });
+                    break;
+                case AutolinkInline url:
+                    target.Add(new Run { Text = url.Url });
+                    break;
+                case ContainerInline nested:
+                    var span = new Span();
+                    if (nested is EmphasisInline emphasis)
+                    {
+                        if (emphasis.DelimiterCount >= 2) span.FontWeight = FontWeights.Bold;
+                        if (emphasis.DelimiterCount % 2 == 1) span.FontStyle = FontStyle.Italic;
+                    }
+                    AddInlines(span.Inlines, nested);
+                    target.Add(span);
+                    break;
+            }
+        }
+    }
+}

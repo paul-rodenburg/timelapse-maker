@@ -7,6 +7,13 @@ using Windows.Storage;
 
 namespace TimelapseMaker.Tests;
 
+/// <summary>
+/// Exports run one at a time. Windows' own reader keeps videos open for a while, and deleting several of them at the
+/// same moment could block forever.
+/// </summary>
+[CollectionDefinition(nameof(ExportTests), DisableParallelization = true)]
+public sealed class ExportTests;
+
 public abstract class ExportTestBase
 {
     protected static readonly CultureInfo Dutch = new("nl-NL");
@@ -83,26 +90,31 @@ public abstract class ExportTestBase
 }
 
 // Separate classes, because xUnit runs classes in parallel.
+[Collection(nameof(ExportTests))]
 public class H264ExportTests : ExportTestBase
 {
     [Fact] public Task Exports_correct_picture_order_and_length() => CheckExportAsync(VideoCodec.H264, AspectRatio.Landscape16x9, hardware: true);
 }
 
+[Collection(nameof(ExportTests))]
 public class HevcExportTests : ExportTestBase
 {
     [Fact] public Task Exports_correct_picture_order_and_length() => CheckExportAsync(VideoCodec.Hevc, AspectRatio.Landscape16x9, hardware: true);
 }
 
+[Collection(nameof(ExportTests))]
 public class PortraitExportTests : ExportTestBase
 {
     [Fact] public Task Exports_correct_picture_order_and_length() => CheckExportAsync(VideoCodec.H264, AspectRatio.Portrait9x16, hardware: true);
 }
 
+[Collection(nameof(ExportTests))]
 public class SoftwareExportTests : ExportTestBase
 {
     [Fact] public Task Exports_correct_picture_order_and_length() => CheckExportAsync(VideoCodec.H264, AspectRatio.Landscape16x9, hardware: false);
 }
 
+[Collection(nameof(ExportTests))]
 public class ExportFailureTests : ExportTestBase
 {
     [Fact]

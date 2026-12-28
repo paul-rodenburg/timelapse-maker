@@ -10,7 +10,11 @@ public sealed partial class AppSettings : ObservableObject
     [ObservableProperty] public partial AppTheme Theme { get; set; }
     [ObservableProperty] public partial bool IncludeSubfolders { get; set; }
     [ObservableProperty] public partial bool CheckForNewOnOpen { get; set; } = true;
+    [ObservableProperty] public partial bool WatchFolders { get; set; } = true;
     [ObservableProperty] public partial string? ExportFolder { get; set; }
+    [ObservableProperty] public partial bool AskExportLocation { get; set; } = true;
+    [ObservableProperty] public partial bool AutomaticUpdates { get; set; } = true;
+    [ObservableProperty] public partial bool Prereleases { get; set; }
 
     /// <summary>Settings for new projects.</summary>
     public TimelapseSettings Defaults { get; set; } = new();

@@ -17,6 +17,7 @@ public sealed class ProjectRow(ProjectSummary summary, Strings L)
     public string MoreText { get; } = L.MoreActions;
     public string OpenText { get; } = L.Open;
     public string RenameText { get; } = L.Rename;
+    public string BackupText { get; } = L.Backup;
     public string DeleteText { get; } = L.Delete;
 }
 
@@ -53,8 +54,11 @@ public sealed partial class ProjectsPage : UserControl, IPage
         if (damaged > 0) ShowError(L.Format(L.ProjectsDamaged, damaged));
     }
 
-    private void ShowError(string text)
+    private void ShowError(string text) => ShowMessage(text, InfoBarSeverity.Error);
+
+    private void ShowMessage(string text, InfoBarSeverity severity)
     {
+        MessageBar.Severity = severity;
         MessageBar.Message = text;
         MessageBar.IsOpen = true;
     }
@@ -83,6 +87,27 @@ public sealed partial class ProjectsPage : UserControl, IPage
             _vm.Store.Save(project, fingerprints: false);
         })) return;
         await RefreshAsync();
+    }
+
+    private async void OnBackup(object sender, RoutedEventArgs e)
+    {
+        var row = RowOf(sender);
+        Project project;
+        try { project = _vm.Project?.Id == row.Id ? _vm.Project : await Task.Run(() => _vm.Store.Load(row.Id)); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            ShowError(L.ProjectDamaged);
+            return;
+        }
+        if (await BackupActions.SaveAsync(project, _window, this, L) is { } message)
+            ShowMessage(message.Text, message.Kind == MessageKind.Error ? InfoBarSeverity.Error : InfoBarSeverity.Success);
+    }
+
+    private async void OnRestore(object sender, RoutedEventArgs e)
+    {
+        var (project, problem) = await BackupActions.RestoreAsync(_vm, _window, this);
+        if (problem is not null) ShowError(problem);
+        else if (project is not null) await _window.OpenProjectAsync(project.Id);
     }
 
     private async void OnDelete(object sender, RoutedEventArgs e)

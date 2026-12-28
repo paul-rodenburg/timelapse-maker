@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using CommunityToolkit.Mvvm.ComponentModel;
+using Windows.UI;
 
 namespace TimelapseMaker.Core;
 
@@ -26,8 +27,31 @@ public sealed partial class TimelapseSettings : ObservableObject
     [ObservableProperty] public partial double TransitionSeconds { get; set; } = 0.2;
     [ObservableProperty] public partial double EndHoldSeconds { get; set; } = 1;
     [ObservableProperty] public partial bool Loop { get; set; } = true;
+
+    /// <summary>Longer breaks between photos last longer; the total duration stays the same.</summary>
+    [ObservableProperty] public partial bool DateTiming { get; set; }
+    /// <summary>Longest time for one photo with <see cref="DateTiming"/>, as a multiple of the normal one.</summary>
+    [ObservableProperty] public partial double LongestGap { get; set; } = 4;
     [ObservableProperty] public partial FitMode FitMode { get; set; }
     [ObservableProperty] public partial BackgroundColor Background { get; set; }
+
+    // Auto-align
+    [ObservableProperty] public partial bool AutoAlign { get; set; }
+    [ObservableProperty] public partial AlignEdges AlignEdges { get; set; }
+    /// <summary>Percentage; zooming in hides the edges that aligned photos leave empty.</summary>
+    [ObservableProperty] public partial double AlignZoom { get; set; } = 100;
+
+    // Progress bar. Thickness and margin are percentages of the video's shortest side, the width one of its width.
+    [ObservableProperty] public partial bool ShowProgress { get; set; }
+    [ObservableProperty] public partial ProgressLook ProgressLook { get; set; }
+    [ObservableProperty] public partial ProgressPlace ProgressPlace { get; set; }
+    [ObservableProperty] public partial ProgressFollows ProgressFollows { get; set; }
+    [ObservableProperty] public partial bool ProgressDates { get; set; }
+    [ObservableProperty] public partial double ProgressThickness { get; set; } = 1;
+    [ObservableProperty] public partial double ProgressWidth { get; set; } = 100;
+    [ObservableProperty] public partial double ProgressMargin { get; set; }
+    [ObservableProperty] public partial Color ProgressColor { get; set; } = Color.FromArgb(255, 255, 255, 255);
+    [ObservableProperty] public partial Color ProgressTrackColor { get; set; } = Color.FromArgb(90, 255, 255, 255);
 
     // Date text. The designer replaces the style as a whole, so a change is one notification.
     [ObservableProperty] public partial bool ShowDate { get; set; } = true;
@@ -44,6 +68,8 @@ public sealed partial class TimelapseSettings : ObservableObject
     partial void OnSecondsPerImageChanged(double oldValue, double newValue) { if (double.IsNaN(newValue)) SecondsPerImage = oldValue; }
     partial void OnTransitionSecondsChanged(double oldValue, double newValue) { if (double.IsNaN(newValue)) TransitionSeconds = oldValue; }
     partial void OnEndHoldSecondsChanged(double oldValue, double newValue) { if (double.IsNaN(newValue)) EndHoldSeconds = oldValue; }
+
+    partial void OnLongestGapChanged(double oldValue, double newValue) { if (double.IsNaN(newValue)) LongestGap = oldValue; }
 
     [JsonIgnore] public int Fps => FrameRate switch
     {
@@ -110,6 +136,11 @@ public sealed partial class TimelapseSettings : ObservableObject
         SecondsPerImage = Math.Clamp(SecondsPerImage, MinSecondsPerImage, MaxSecondsPerImage);
         TransitionSeconds = Math.Clamp(TransitionSeconds, 0, 10);
         EndHoldSeconds = Math.Clamp(EndHoldSeconds, 0, 30);
+        LongestGap = Math.Clamp(LongestGap, 1.5, 50);
+        AlignZoom = Math.Clamp(AlignZoom, 100, 200);
+        ProgressThickness = Math.Clamp(ProgressThickness, 0.2, 5);
+        ProgressWidth = Math.Clamp(ProgressWidth, 20, 100);
+        ProgressMargin = Math.Clamp(ProgressMargin, 0, 20);
         Stamp ??= new();
         Stamp.Repair();
     }

@@ -15,7 +15,7 @@ public static class ImageLoader
 
     public static IRandomAccessStream OpenRead(string path) => Open(path).AsRandomAccessStream();
 
-    private static FileStream Open(string path) =>
+    internal static FileStream Open(string path) =>
         new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
 
     /// <summary>Loads an image, not much larger than needed for the given frame. Null when unreadable.</summary>
@@ -47,6 +47,19 @@ public static class ImageLoader
             && DecodeJpeg(path, scaleFor) is { } jpeg)
             return jpeg;
 
+        if (RawImage.IsRaw(path)) return RawImage.Decode(path, scaleFor);
+
+        if (!BundledCodec.Supports(path)) return await DecodeWithWindowsAsync(path, scaleFor);
+        try
+        {
+            if (!BundledCodec.WithoutWindows) return await DecodeWithWindowsAsync(path, scaleFor); // Several times faster.
+        }
+        catch (Exception) { } // The extension for this format is not installed, or the file is damaged.
+        return BundledCodec.Decode(path, scaleFor);
+    }
+
+    private static async Task<DecodedImage> DecodeWithWindowsAsync(string path, Func<double, double, double> scaleFor)
+    {
         using var stream = OpenRead(path);
         var decoder = await BitmapDecoder.CreateAsync(stream);
         double w = decoder.OrientedPixelWidth, h = decoder.OrientedPixelHeight;

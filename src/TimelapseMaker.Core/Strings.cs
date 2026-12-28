@@ -140,6 +140,8 @@ public sealed class Strings
     public required string AddedPhotos { get; init; }
     public required string FolderUnavailable { get; init; }
     public required string MissingPhotos { get; init; }
+    public required string AllMissingTitle { get; init; }
+    public required string AllMissingText { get; init; }
     public required string New { get; init; }
     public required string EmptyProjectTitle { get; init; }
     public required string EmptyProjectText { get; init; }
@@ -216,6 +218,101 @@ public sealed class Strings
     public required string OpenLocation { get; init; }
     public required string About { get; init; }
     public required string Version { get; init; }
+
+    public required string MoreOptions { get; init; }
+    public required string Align { get; init; }
+    public required string AlignHelp { get; init; }
+    public required string Aligning { get; init; }
+    public required string AlignResult { get; init; }
+    public required string AlignAll { get; init; }
+    public required string AlignFailed { get; init; }
+    public required string AlignZoom { get; init; }
+    public required string AlignEdges { get; init; }
+    public required string[] AlignEdgeChoices { get; init; }
+    public required string DateTiming { get; init; }
+    public required string DateTimingHelp { get; init; }
+    public required string LongestGap { get; init; }
+    public required string SectionProgress { get; init; }
+    public required string ShowProgress { get; init; }
+    public required string ProgressLook { get; init; }
+    public required string[] ProgressLooks { get; init; }
+    public required string ProgressPlace { get; init; }
+    public required string[] ProgressPlaces { get; init; }
+    public required string ProgressFollows { get; init; }
+    public required string[] ProgressFollowChoices { get; init; }
+    public required string ProgressDates { get; init; }
+    public required string ProgressThickness { get; init; }
+    public required string ProgressWidth { get; init; }
+    public required string ProgressMargin { get; init; }
+    public required string ProgressColor { get; init; }
+    public required string ProgressTrackColor { get; init; }
+    public required string Backup { get; init; }
+    public required string BackupRestore { get; init; }
+    public required string BackupFile { get; init; }
+    public required string BackingUp { get; init; }
+    public required string Restoring { get; init; }
+    public required string ItemCount { get; init; }
+    public required string BackupDone { get; init; }
+    public required string BackupMissing { get; init; }
+    public required string BackupFailed { get; init; }
+    public required string RestoreTitle { get; init; }
+    public required string RestoreText { get; init; }
+    public required string RestoreFailed { get; init; }
+    public required string RestoreInvalid { get; init; }
+    public required string Relink { get; init; }
+    public required string RelinkDone { get; init; }
+    public required string RelinkNone { get; init; }
+    public required string RelinkNothing { get; init; }
+    public required string Watch { get; init; }
+    public required string WatchText { get; init; }
+    public required string AskExport { get; init; }
+    public required string AskExportText { get; init; }
+    public required string Updates { get; init; }
+    public required string Installed { get; init; }
+    public required string ViewReleaseNotes { get; init; }
+    public required string CheckForUpdates { get; init; }
+    public required string AutoUpdates { get; init; }
+    public required string AutoUpdatesText { get; init; }
+    public required string Prereleases { get; init; }
+    public required string PrereleasesText { get; init; }
+    public required string EarlierVersions { get; init; }
+    public required string EarlierVersionsText { get; init; }
+    public required string ChooseVersion { get; init; }
+    public required string ReleaseNotes { get; init; }
+    public required string NoReleaseNotes { get; init; }
+    public required string Checked { get; init; }
+    public required string InstallHint { get; init; }
+    public required string CheckingUpdates { get; init; }
+    public required string UpToDate { get; init; }
+    public required string UpdateAvailable { get; init; }
+    public required string UpdateTo { get; init; }
+    public required string DownloadUpdate { get; init; }
+    public required string Later { get; init; }
+    public required string DownloadingUpdate { get; init; }
+    public required string UpdateDownloaded { get; init; }
+    public required string UpdateFailed { get; init; }
+    public required string UpdateReady { get; init; }
+    public required string UpdateReadyTitle { get; init; }
+    public required string RestartNow { get; init; }
+    public required string NoReleases { get; init; }
+    public required string DownloadFailed { get; init; }
+    public required string CheckFailed { get; init; }
+    public required string FinishFirst { get; init; }
+    public required string Stopped { get; init; }
+    public required string VersionReady { get; init; }
+    public required string VersionFailed { get; init; }
+    public required string VersionsFailed { get; init; }
+    public required string NoVersions { get; init; }
+    public required string RestoreHint { get; init; }
+    public required string RestoreVersion { get; init; }
+    public required string ViewOnGitHub { get; init; }
+    public required string PrereleaseLabel { get; init; }
+    public required string NotRestorable { get; init; }
+    public required string Back { get; init; }
+    public required string StartFailed { get; init; }
+    public required string RollbackNone { get; init; }
+    public required string RollbackFailed { get; init; }
+    public required string Close { get; init; }
 
     public string Format(string template, params object[] args) => string.Format(Culture, template, args);
 
@@ -325,6 +422,8 @@ public sealed class Strings
         AddedPhotos = "New photos: {0}. Added to the timelapse: {1}.",
         FolderUnavailable = "These folders could not be read: {0}",
         MissingPhotos = "Photos that cannot be found right now: {0}",
+        AllMissingTitle = "The photos cannot be found",
+        AllMissingText = "They may have been moved, or a drive is not connected.",
         New = "New",
         EmptyProjectTitle = "This project has no photos yet",
         EmptyProjectText = "Add a folder or drop photos here.",
@@ -402,6 +501,100 @@ public sealed class Strings
         About = "About",
         Version = "Version {0}",
         PlayVideo = "Play video",
+        MoreOptions = "More options",
+        Align = "Keep the scene in place (auto-align)",
+        AlignHelp = "Shifts, rotates and scales each photo so that buildings and other fixed things stay in the same place.",
+        Aligning = "Aligning photos…",
+        AlignResult = "Aligned: {0} of {1} photos. The others were taken from a place that is too different.",
+        AlignAll = "All {0} photos are aligned.",
+        AlignFailed = "The photos could not be aligned.",
+        AlignZoom = "Zoom in to hide empty edges: {0}%",
+        AlignEdges = "Empty edges",
+        AlignEdgeChoices = ["Blurred photo", "Background color"],
+        DateTiming = "Timing based on real dates",
+        DateTimingHelp = "A longer break between two photos also lasts longer in the video. The total duration stays about the same.",
+        LongestGap = "Longest time for one photo (× normal)",
+        SectionProgress = "Progress bar",
+        ShowProgress = "Show a progress bar in the video",
+        ProgressLook = "Style",
+        ProgressLooks = ["Bar", "Bar with dot", "Timeline with a mark per photo"],
+        ProgressPlace = "Place",
+        ProgressPlaces = ["Bottom", "Top"],
+        ProgressFollows = "Follows",
+        ProgressFollowChoices = ["Time in the video", "Dates of the photos"],
+        ProgressDates = "Show first and last date",
+        ProgressThickness = "Thickness: {0}%",
+        ProgressWidth = "Width: {0}%",
+        ProgressMargin = "Distance from edge: {0}%",
+        ProgressColor = "Color",
+        ProgressTrackColor = "Background color",
+        Backup = "Back up project…",
+        BackupRestore = "Restore backup",
+        BackupFile = "Timelapse Maker backup",
+        BackingUp = "Making a backup",
+        Restoring = "Restoring the backup",
+        ItemCount = "{0} of {1} photos",
+        BackupDone = "The backup is ready, including {0} photos.",
+        BackupMissing = "Photos that could not be found and are not in the backup: {0}.",
+        BackupFailed = "The backup could not be made.",
+        RestoreTitle = "Where should the photos go?",
+        RestoreText = "Choose a folder. The photos are placed in a new folder inside it.",
+        RestoreFailed = "The backup could not be restored.",
+        RestoreInvalid = "This file is not a backup of Timelapse Maker, or it is damaged.",
+        Relink = "Find moved photos…",
+        RelinkDone = "Photos found: {0}.",
+        RelinkNone = "None of the missing photos are in this folder. Choose the folder the photos are in now.",
+        RelinkNothing = "No photos are missing.",
+        Watch = "Add new photos automatically",
+        WatchText = "Watches the folders of the open project and adds new photos as soon as they appear.",
+        AskExport = "Always ask where to export",
+        AskExportText = "When off, videos go straight to the export folder. Existing videos are never replaced.",
+        Updates = "Updates",
+        Installed = "Installed",
+        ViewReleaseNotes = "View release notes",
+        CheckForUpdates = "Check for updates",
+        AutoUpdates = "Automatic updates",
+        AutoUpdatesText = "Check for and download updates at startup. Restart when ready to install.",
+        Prereleases = "Include prereleases",
+        PrereleasesText = "Get early versions from GitHub. They can be less stable.",
+        EarlierVersions = "Earlier versions",
+        EarlierVersionsText = "Go back to a version published on GitHub.",
+        ChooseVersion = "Choose version…",
+        ReleaseNotes = "Release notes",
+        NoReleaseNotes = "No release notes were provided.",
+        Checked = "Checked {0}.",
+        InstallHint = "Install Timelapse Maker with its setup program to enable updates.",
+        CheckingUpdates = "Checking for updates…",
+        UpToDate = "You’re up to date.",
+        UpdateAvailable = "Version {0} is available.",
+        UpdateTo = "Update to {0}",
+        DownloadUpdate = "Download update",
+        Later = "Later",
+        DownloadingUpdate = "Downloading update · {0}",
+        UpdateDownloaded = "Update downloaded.",
+        UpdateFailed = "Couldn’t check for or install updates.",
+        UpdateReady = "Update ready",
+        UpdateReadyTitle = "Update ready · {0}",
+        RestartNow = "Restart now",
+        NoReleases = "No Windows updates have been published on GitHub yet.",
+        DownloadFailed = "Couldn’t download the update. Check your connection and free disk space, then try again.",
+        CheckFailed = "Couldn’t check GitHub Releases. Check your connection or try again later.",
+        FinishFirst = "Wait until the app is done with your photos or video.",
+        Stopped = "Stopped.",
+        VersionReady = "Version {0} is ready to restore",
+        VersionFailed = "Couldn’t get this version from GitHub. Check your internet connection and try again.",
+        VersionsFailed = "Couldn’t get the versions from GitHub. Check your internet connection and try again.",
+        NoVersions = "No earlier versions were found on GitHub.",
+        RestoreHint = "Timelapse Maker downloads this version and restarts. Automatic updates are turned off so it stays installed. Settings and features added later may be unavailable.",
+        RestoreVersion = "Restore",
+        ViewOnGitHub = "View on GitHub",
+        PrereleaseLabel = "Prerelease",
+        NotRestorable = "This version can’t be restored from the app. Download its installer from GitHub.",
+        Back = "Back",
+        StartFailed = "Version {0} did not start correctly. Download and restore an earlier version?",
+        RollbackNone = "No compatible earlier stable release was found.",
+        RollbackFailed = "Could not restore an earlier version.",
+        Close = "Close",
     };
 
     public static readonly Strings Dutch = new()
@@ -502,6 +695,8 @@ public sealed class Strings
         AddedPhotos = "Nieuwe foto's: {0}. Toegevoegd aan de timelapse: {1}.",
         FolderUnavailable = "Deze mappen konden niet worden gelezen: {0}",
         MissingPhotos = "Foto's die nu niet te vinden zijn: {0}",
+        AllMissingTitle = "De foto's zijn niet te vinden",
+        AllMissingText = "Misschien zijn ze verplaatst of is een schijf niet aangesloten.",
         New = "Nieuw",
         EmptyProjectTitle = "Dit project heeft nog geen foto's",
         EmptyProjectText = "Voeg een map toe of sleep foto's hierheen.",
@@ -579,5 +774,99 @@ public sealed class Strings
         About = "Over",
         Version = "Versie {0}",
         PlayVideo = "Video afspelen",
+        MoreOptions = "Meer opties",
+        Align = "Beeld op zijn plek houden (automatisch uitlijnen)",
+        AlignHelp = "Verschuift, draait en schaalt elke foto, zodat gebouwen en andere vaste dingen op dezelfde plek blijven.",
+        Aligning = "Foto's uitlijnen…",
+        AlignResult = "Uitgelijnd: {0} van {1} foto's. De andere zijn vanaf een te andere plek gemaakt.",
+        AlignAll = "Alle {0} foto's zijn uitgelijnd.",
+        AlignFailed = "De foto's konden niet worden uitgelijnd.",
+        AlignZoom = "Inzoomen om lege randen te verbergen: {0}%",
+        AlignEdges = "Lege randen",
+        AlignEdgeChoices = ["Vervaagde foto", "Achtergrondkleur"],
+        DateTiming = "Tempo op basis van echte datums",
+        DateTimingHelp = "Een langere pauze tussen twee foto's duurt ook langer in de video. De totale duur blijft ongeveer gelijk.",
+        LongestGap = "Langste tijd voor één foto (× normaal)",
+        SectionProgress = "Voortgangsbalk",
+        ShowProgress = "Voortgangsbalk in de video tonen",
+        ProgressLook = "Stijl",
+        ProgressLooks = ["Balk", "Balk met punt", "Tijdlijn met een streepje per foto"],
+        ProgressPlace = "Plaats",
+        ProgressPlaces = ["Onderaan", "Bovenaan"],
+        ProgressFollows = "Volgt",
+        ProgressFollowChoices = ["Tijd in de video", "Datums van de foto's"],
+        ProgressDates = "Eerste en laatste datum tonen",
+        ProgressThickness = "Dikte: {0}%",
+        ProgressWidth = "Breedte: {0}%",
+        ProgressMargin = "Afstand tot rand: {0}%",
+        ProgressColor = "Kleur",
+        ProgressTrackColor = "Achtergrondkleur",
+        Backup = "Back-up van project maken…",
+        BackupRestore = "Back-up terugzetten",
+        BackupFile = "Back-up van Timelapse Maker",
+        BackingUp = "Back-up maken",
+        Restoring = "Back-up terugzetten",
+        ItemCount = "{0} van {1} foto's",
+        BackupDone = "De back-up is klaar, met {0} foto's.",
+        BackupMissing = "Foto's die niet zijn gevonden en niet in de back-up zitten: {0}.",
+        BackupFailed = "De back-up kon niet worden gemaakt.",
+        RestoreTitle = "Waar moeten de foto's komen?",
+        RestoreText = "Kies een map. De foto's komen daar in een nieuwe map.",
+        RestoreFailed = "De back-up kon niet worden teruggezet.",
+        RestoreInvalid = "Dit bestand is geen back-up van Timelapse Maker of is beschadigd.",
+        Relink = "Verplaatste foto's zoeken…",
+        RelinkDone = "Foto's gevonden: {0}.",
+        RelinkNone = "Geen van de ontbrekende foto's staat in deze map. Kies de map waar de foto's nu in staan.",
+        RelinkNothing = "Er ontbreken geen foto's.",
+        Watch = "Nieuwe foto's automatisch toevoegen",
+        WatchText = "Houdt de mappen van het geopende project in de gaten en voegt nieuwe foto's toe zodra ze verschijnen.",
+        AskExport = "Altijd vragen waar de video moet komen",
+        AskExportText = "Als dit uit staat, gaan video's direct naar de exportmap. Bestaande video's worden nooit vervangen.",
+        Updates = "Updates",
+        Installed = "Geïnstalleerd",
+        ViewReleaseNotes = "Versieopmerkingen bekijken",
+        CheckForUpdates = "Zoeken naar updates",
+        AutoUpdates = "Automatische updates",
+        AutoUpdatesText = "Zoek en download updates bij het opstarten. Start opnieuw wanneer je de update wilt installeren.",
+        Prereleases = "Voorlopige versies meenemen",
+        PrereleasesText = "Ontvang vroege versies van GitHub. Deze kunnen minder stabiel zijn.",
+        EarlierVersions = "Eerdere versies",
+        EarlierVersionsText = "Ga terug naar een versie die op GitHub is gepubliceerd.",
+        ChooseVersion = "Versie kiezen…",
+        ReleaseNotes = "Versieopmerkingen",
+        NoReleaseNotes = "Er zijn geen versieopmerkingen opgegeven.",
+        Checked = "Gecontroleerd op {0}.",
+        InstallHint = "Installeer Timelapse Maker met het installatieprogramma om updates in te schakelen.",
+        CheckingUpdates = "Zoeken naar updates…",
+        UpToDate = "Je hebt de nieuwste versie.",
+        UpdateAvailable = "Versie {0} is beschikbaar.",
+        UpdateTo = "Bijwerken naar {0}",
+        DownloadUpdate = "Update downloaden",
+        Later = "Later",
+        DownloadingUpdate = "Update downloaden · {0}",
+        UpdateDownloaded = "Update gedownload.",
+        UpdateFailed = "Zoeken naar updates of installeren is mislukt.",
+        UpdateReady = "Update gereed",
+        UpdateReadyTitle = "Update gereed · {0}",
+        RestartNow = "Nu opnieuw starten",
+        NoReleases = "Er zijn nog geen Windows-updates op GitHub gepubliceerd.",
+        DownloadFailed = "Kan de update niet downloaden. Controleer je verbinding en vrije schijfruimte en probeer het opnieuw.",
+        CheckFailed = "Kan GitHub Releases niet controleren. Controleer je verbinding of probeer het later opnieuw.",
+        FinishFirst = "Wacht tot de app klaar is met je foto's of video.",
+        Stopped = "Gestopt.",
+        VersionReady = "Versie {0} is klaar om terug te zetten",
+        VersionFailed = "Kan deze versie niet ophalen van GitHub. Controleer je internetverbinding en probeer het opnieuw.",
+        VersionsFailed = "De versies konden niet van GitHub worden opgehaald. Controleer je internetverbinding en probeer het opnieuw.",
+        NoVersions = "Geen eerdere versies gevonden op GitHub.",
+        RestoreHint = "Timelapse Maker downloadt deze versie en start opnieuw. Automatische updates worden uitgezet, zodat deze versie geïnstalleerd blijft. Latere instellingen en functies zijn mogelijk niet beschikbaar.",
+        RestoreVersion = "Terugzetten",
+        ViewOnGitHub = "Bekijken op GitHub",
+        PrereleaseLabel = "Voorlopige versie",
+        NotRestorable = "Deze versie kan niet vanuit de app worden teruggezet. Download het installatieprogramma van GitHub.",
+        Back = "Terug",
+        StartFailed = "Versie {0} is niet goed gestart. Een eerdere versie downloaden en terugzetten?",
+        RollbackNone = "Geen geschikte eerdere stabiele versie gevonden.",
+        RollbackFailed = "Kan geen eerdere versie terugzetten.",
+        Close = "Sluiten",
     };
 }

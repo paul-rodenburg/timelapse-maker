@@ -9,7 +9,7 @@
     <ApplicationIcon>Assets\AppIcon.ico</ApplicationIcon>
     <!-- Program.cs starts the app, so that the installer can hook in first. -->
     <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
-    <Version>1.1.0</Version>
+    <Version>1.2.0</Version>
     <Product>Timelapse Maker</Product>
     <SatelliteResourceLanguages>en;nl</SatelliteResourceLanguages>
   </PropertyGroup>
@@ -17,8 +17,10 @@
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
     <PackageReference Include="Microsoft.Graphics.Win2D" Version="1.4.0" />
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.2" />
+    <PackageReference Include="Markdig" Version="1.8.0" />
     <PackageReference Include="Velopack" Version="1.2.161" />
     <ProjectReference Include="..\TimelapseMaker.Core\TimelapseMaker.Core.csproj" />
+    <Content Include="..\..\versions.md" Link="versions.md" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Assets\AppIcon.ico" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

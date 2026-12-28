@@ -60,6 +60,7 @@ public sealed partial class ProjectPage : UserControl, IPage
         Loaded -= OnLoaded;
         Vm.PropertyChanged += OnVmChanged;
         Vm.SequenceChanged += OnSequenceChanged;
+        Vm.AlignChanged += OnAlignChanged;
         Vm.ProjectChanged += OnProjectChanged;
         Vm.References.CollectionChanged += OnReferencesChanged;
         Settings.PropertyChanged += OnSettingChanged;
@@ -82,6 +83,7 @@ public sealed partial class ProjectPage : UserControl, IPage
         Vm.CurrentIndex = _player.Index;
         Vm.PropertyChanged -= OnVmChanged;
         Vm.SequenceChanged -= OnSequenceChanged;
+        Vm.AlignChanged -= OnAlignChanged;
         Vm.ProjectChanged -= OnProjectChanged;
         Vm.References.CollectionChanged -= OnReferencesChanged;
         Settings.PropertyChanged -= OnSettingChanged;
@@ -116,7 +118,42 @@ public sealed partial class ProjectPage : UserControl, IPage
         Fill(QualityBox, L.Qualities, (int)s.Quality, i => s.Quality = (VideoQuality)i);
         Fill(CodecBox, L.Codecs, (int)s.Codec, i => s.Codec = (VideoCodec)i);
 
-        foreach (var box in new[] { SecondsBox, TransitionSecondsBox, EndHoldBox })
+        Fill(AlignEdgesBox, L.AlignEdgeChoices, (int)s.AlignEdges, i => s.AlignEdges = (AlignEdges)i);
+        Fill(ProgressLookBox, L.ProgressLooks, (int)s.ProgressLook, i => s.ProgressLook = (ProgressLook)i);
+        Fill(ProgressPlaceBox, L.ProgressPlaces, (int)s.ProgressPlace, i => s.ProgressPlace = (ProgressPlace)i);
+        Fill(ProgressFollowsBox, L.ProgressFollowChoices, (int)s.ProgressFollows, i => s.ProgressFollows = (ProgressFollows)i);
+
+        void Slide(Slider slider, TextBlock label, string template, double min, double max, double step, double value, Action<double> set)
+        {
+            (slider.Minimum, slider.Maximum, slider.StepFrequency, slider.Value) = (min, max, step, value);
+            Describe();
+            slider.ValueChanged += (_, e) => { Describe(); set(e.NewValue); };
+            void Describe()
+            {
+                label.Text = L.Format(template, slider.Value.ToString("0.#", L.Culture));
+                AutomationProperties.SetName(slider, label.Text);
+            }
+        }
+        Slide(AlignZoomSlider, AlignZoomText, L.AlignZoom, 100, 200, 1, s.AlignZoom, v => s.AlignZoom = v);
+        Slide(ProgressThicknessSlider, ProgressThicknessText, L.ProgressThickness, 0.2, 5, 0.1, s.ProgressThickness, v => s.ProgressThickness = v);
+        Slide(ProgressWidthSlider, ProgressWidthText, L.ProgressWidth, 20, 100, 1, s.ProgressWidth, v => s.ProgressWidth = v);
+        Slide(ProgressMarginSlider, ProgressMarginText, L.ProgressMargin, 0, 20, 0.5, s.ProgressMargin, v => s.ProgressMargin = v);
+
+        static void Paint(Button button, Border swatch, Windows.UI.Color color, Action<Windows.UI.Color> set)
+        {
+            var picker = new ColorPicker { IsAlphaEnabled = true, IsMoreButtonVisible = false, IsColorChannelTextInputVisible = false, Color = color };
+            swatch.Background = new SolidColorBrush(color);
+            picker.ColorChanged += (_, e) =>
+            {
+                swatch.Background = new SolidColorBrush(e.NewColor);
+                set(e.NewColor);
+            };
+            button.Flyout = new Flyout { Content = picker, Placement = FlyoutPlacementMode.Left };
+        }
+        Paint(ProgressColorButton, ProgressColorSwatch, s.ProgressColor, c => s.ProgressColor = c);
+        Paint(ProgressTrackColorButton, ProgressTrackColorSwatch, s.ProgressTrackColor, c => s.ProgressTrackColor = c);
+
+        foreach (var box in new[] { SecondsBox, TransitionSecondsBox, EndHoldBox, LongestGapBox })
             box.NumberFormatter = new DecimalFormatter([LanguageTag], L.Culture.Name[^2..])
             {
                 FractionDigits = 0,
@@ -132,10 +169,15 @@ public sealed partial class ProjectPage : UserControl, IPage
         switch (e.PropertyName)
         {
             case nameof(TimelapseSettings.SecondsPerImage) or nameof(TimelapseSettings.Transition)
-                or nameof(TimelapseSettings.TransitionSeconds) or nameof(TimelapseSettings.EndHoldSeconds):
+                or nameof(TimelapseSettings.TransitionSeconds) or nameof(TimelapseSettings.EndHoldSeconds)
+                or nameof(TimelapseSettings.DateTiming) or nameof(TimelapseSettings.LongestGap):
                 _player.UpdateTiming();
                 break;
-            case nameof(TimelapseSettings.FitMode) or nameof(TimelapseSettings.AspectRatio):
+            case nameof(TimelapseSettings.ShowProgress) or nameof(TimelapseSettings.ProgressFollows):
+                _player.ResetProgress();
+                break;
+            case nameof(TimelapseSettings.FitMode) or nameof(TimelapseSettings.AspectRatio)
+                or nameof(TimelapseSettings.AutoAlign) or nameof(TimelapseSettings.AlignZoom):
                 _player.ResetCache();
                 break;
             case nameof(TimelapseSettings.Order):
@@ -163,7 +205,16 @@ public sealed partial class ProjectPage : UserControl, IPage
         ThresholdText.Text = L.Format(L.Threshold, (int)ThresholdSlider.Value);
         AutomationProperties.SetName(ThresholdSlider, ThresholdText.Text);
         TransitionSecondsBox.Visibility = Show(s.Transition != Transition.None);
-        BackgroundBox.Visibility = Show(s.FitMode == FitMode.Fit);
+        LongestGapBox.Visibility = Show(s.DateTiming);
+        AlignOptions.Visibility = Show(s.AutoAlign);
+        int aligned = Vm.Sequence.Count(i => i.Pose is not null);
+        AlignText.Text = !s.AutoAlign || Vm.Sequence.Count == 0 ? L.AlignHelp
+            : Vm.IsAlignPending ? L.Aligning
+            : aligned == Vm.Sequence.Count ? L.Format(L.AlignAll, aligned)
+            : L.Format(L.AlignResult, aligned, Vm.Sequence.Count);
+        ProgressOptions.Visibility = Show(s.ShowProgress);
+        ExportButton.IsEnabled = Vm.Sequence.Count > 0 && !Vm.IsAlignPending;
+        BackgroundBox.Visibility = Show(s.FitMode == FitMode.Fit || (s.AutoAlign && s.AlignEdges == AlignEdges.Background));
         DesignButton.IsEnabled = Vm.Sequence.Count > 0;
 
         double megabytes = s.Bitrate / 8.0 * _player.Duration / 1_000_000;
@@ -209,11 +260,17 @@ public sealed partial class ProjectPage : UserControl, IPage
         OutView.Text = L.Format(L.LeftOut, Vm.LeftOut.Count);
         CheckButton.Visibility = Vm.Project?.Sources.Any(s => s.IsFolder) == true ? Visibility.Visible : Visibility.Collapsed;
         ShowPhotos();
-        ExportButton.IsEnabled = Transport.IsHitTestVisible = Vm.Sequence.Count > 0;
+        Transport.IsHitTestVisible = Vm.Sequence.Count > 0;
         Transport.Opacity = Vm.Sequence.Count > 0 ? 1 : 0.4;
         UpdateOptions();
         UpdateEmptyState();
         UpdateTransport();
+    }
+
+    private void OnAlignChanged()
+    {
+        UpdateOptions();
+        _player.Redraw();
     }
 
     private bool ShowsLeftOut => ViewBar.SelectedItem == OutView;
@@ -242,9 +299,19 @@ public sealed partial class ProjectPage : UserControl, IPage
     {
         bool noMatch = Vm.Project is { Images.Count: > 0 };
         EmptyState.Visibility = Vm.Sequence.Count == 0 && Vm.BusyText is null ? Visibility.Visible : Visibility.Collapsed;
-        EmptyTitle.Text = noMatch ? L.NoMatchTitle : L.EmptyProjectTitle;
-        EmptyText.Text = noMatch ? L.NoMatchText : L.EmptyProjectText;
-        EmptyButton.Visibility = noMatch ? Visibility.Collapsed : Visibility.Visible;
+        bool missing = AllMissing;
+        EmptyTitle.Text = missing ? L.AllMissingTitle : noMatch ? L.NoMatchTitle : L.EmptyProjectTitle;
+        EmptyText.Text = missing ? L.AllMissingText : noMatch ? L.NoMatchText : L.EmptyProjectText;
+        EmptyButton.Content = missing ? L.Relink : L.AddFolder;
+        EmptyButton.Visibility = noMatch && !missing ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private bool AllMissing => Vm.Project is { Images.Count: > 0 } project && project.Images.TrueForAll(i => i.Missing);
+
+    private void OnEmptyButton(object sender, RoutedEventArgs e)
+    {
+        if (AllMissing) OnRelink(sender, e);
+        else OnAddFolder(sender, e);
     }
 
     private void OnReferencesChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e) => UpdateOptions();
@@ -259,6 +326,7 @@ public sealed partial class ProjectPage : UserControl, IPage
             return;
         }
         VideoActions.Visibility = message.Video is null ? Visibility.Collapsed : Visibility.Visible;
+        RelinkButton.Visibility = message.OffersRelink ? Visibility.Visible : Visibility.Collapsed;
         MessageBar.Severity = message.Kind switch
         {
             MessageKind.Success => InfoBarSeverity.Success,
@@ -286,6 +354,20 @@ public sealed partial class ProjectPage : UserControl, IPage
         Vm.App.Defaults = defaults;
         AppData.SaveSettings(Vm.App);
         Vm.Message = new(MessageKind.Success, L.DefaultsSaved);
+    }
+
+    private async void OnBackup(object sender, RoutedEventArgs e)
+    {
+        _player.Pause();
+        if (await BackupActions.SaveAsync(Vm.Project!, _window, this, L) is { } message) Vm.Message = message;
+    }
+
+    private async void OnRelink(object sender, RoutedEventArgs e)
+    {
+        var project = Vm.Project!;
+        await project.RefreshMissingAsync();
+        if (!project.Images.Concat(project.References).Any(i => i.Missing)) Vm.Message = new(MessageKind.Info, L.RelinkNothing);
+        else if (await Pickers.FolderAsync(_window.AppWindow.Id) is { } folder) await Vm.RelinkAsync(folder);
     }
 
     private void OnDesign(object sender, RoutedEventArgs e) => _window.ShowDesigner();
@@ -499,17 +581,31 @@ public sealed partial class ProjectPage : UserControl, IPage
 
     // ---- Export ----
 
-    private async void OnExport(object sender, RoutedEventArgs e)
+    /// <summary>Asks for a file, or makes up a new name in the export folder when the user prefers that.</summary>
+    private async Task<string?> ChooseExportPathAsync()
     {
+        var name = BackupActions.SafeFileName(Vm.Project!.Name);
+        var folder = Vm.App.ExportFolder ?? Environment.GetFolderPath(Environment.SpecialFolder.MyVideos);
+        if (!Vm.App.AskExportLocation && Directory.Exists(folder))
+        {
+            var path = Path.Combine(folder, name + ".mp4");
+            for (int n = 2; File.Exists(path); n++) path = Path.Combine(folder, $"{name} ({n}).mp4");
+            return path;
+        }
         var picker = new FileSavePicker(_window.AppWindow.Id)
         {
             SuggestedStartLocation = PickerLocationId.VideosLibrary,
-            SuggestedFileName = string.Concat(Vm.Project!.Name.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c)),
+            SuggestedFileName = name,
             DefaultFileExtension = ".mp4",
         };
         if (Directory.Exists(Vm.App.ExportFolder)) picker.SuggestedFolder = Vm.App.ExportFolder;
         picker.FileTypeChoices.Add(L.VideoFile, new List<string> { ".mp4" });
-        if (await picker.PickSaveFileAsync() is not { } file) return;
+        return (await picker.PickSaveFileAsync())?.Path;
+    }
+
+    private async void OnExport(object sender, RoutedEventArgs e)
+    {
+        if (await ChooseExportPathAsync() is not { } path) return;
 
         _player.Pause();
         Vm.Message = null;
@@ -535,7 +631,7 @@ public sealed partial class ProjectPage : UserControl, IPage
                 text.Text += " · " + L.Format(L.TimeLeft, Clock(Math.Max(1, clock.Elapsed.TotalSeconds * (1 - p) / p)));
         });
 
-        var export = Vm.ExportAsync(file.Path, progress);
+        var export = Vm.ExportAsync(path, progress);
         bool finished = false;
         dialog.Closing += (_, args) =>
         {
@@ -549,7 +645,7 @@ public sealed partial class ProjectPage : UserControl, IPage
         {
             int skipped = await export;
             var message = skipped == 0 ? L.ExportDone : $"{L.ExportDone} {L.Format(L.ExportSkipped, skipped)}";
-            Vm.Message = new(MessageKind.Success, $"{message} {file.Path}", file.Path);
+            Vm.Message = new(MessageKind.Success, $"{message} {path}", path);
         }
         catch (OperationCanceledException) { Vm.Message = new(MessageKind.Info, L.ExportCancelled); }
         catch (EncoderUnavailableException) { Vm.Message = new(MessageKind.Error, L.EncoderMissing); }

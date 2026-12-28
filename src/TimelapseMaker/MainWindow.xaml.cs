@@ -39,6 +39,9 @@ public sealed partial class MainWindow : Window
             p.PreferredMinimumHeight = (int)(620 * dpi);
         }
 
+        Updater = new(_vm, this);
+        Updater.Changed += UpdateSidebar;
+        Closed += (_, _) => IsClosed = true;
         ApplyTheme();
         UpdateSidebar();
         _vm.App.PropertyChanged += OnAppSettingChanged;
@@ -51,8 +54,13 @@ public sealed partial class MainWindow : Window
             Sidebar.Loaded -= OnLoaded;
             Sidebar.SelectedItem = NewTab;
             if (folder is not null) StartProject([folder]);
+            Rollback.Healthy(); // The window is on screen, so this version works.
+            if (_vm.App.AutomaticUpdates && Updater.IsInstalled) _ = Updater.CheckAsync(manual: false);
         }
     }
+
+    public Updater Updater { get; }
+    public bool IsClosed { get; private set; }
 
     public bool IsFullScreen
     {
@@ -107,6 +115,21 @@ public sealed partial class MainWindow : Window
         else Sidebar.SelectedItem = ProjectTab;
     }
 
+    /// <summary>Shows the settings, also when one of their own pages is showing now.</summary>
+    public void ShowSettings()
+    {
+        if (!IsSelected(SettingsTab)) Sidebar.SelectedItem = SettingsTab;
+        else if (PageHost.Content is not SettingsPage) ShowSelectedPage();
+    }
+
+    public void ShowReleases(bool earlierVersions) => Show(new ReleasePage(_vm, this, earlierVersions));
+
+    private void OnInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)
+    {
+        if (ReferenceEquals(args.InvokedItemContainer, UpdateTab)) _ = Updater.RestartClickedAsync();
+        else if (ReferenceEquals(args.InvokedItemContainer, SettingsTab)) ShowSettings(); // Back from the release notes.
+    }
+
     public void ShowNew() => Sidebar.SelectedItem = NewTab;
 
     public void ShowDesigner() => Show(new DesignerPage(_vm, this));
@@ -134,6 +157,10 @@ public sealed partial class MainWindow : Window
         SetTab(ProjectsTab, L.NavProjects);
         SetTab(SettingsTab, L.NavSettings);
         SetTab(ProjectTab, _vm.Project?.Name ?? "");
+        SetTab(UpdateTab, L.UpdateReady);
+        ToolTipService.SetToolTip(UpdateTab, L.RestartNow);
+        UpdateTab.Visibility = Updater.Ready is null ? Visibility.Collapsed : Visibility.Visible;
+        UpdateBadge.Visibility = Updater.HasUndownloaded ? Visibility.Visible : Visibility.Collapsed;
         ProjectTab.Visibility = ProjectSeparator.Visibility = _vm.Project is null ? Visibility.Collapsed : Visibility.Visible;
 
         static void SetTab(NavigationViewItem tab, string text)
@@ -175,10 +202,15 @@ public sealed partial class MainWindow : Window
             });
     }
 
-    private async void OnClosing(AppWindow sender, AppWindowClosingEventArgs args)
+    public void SaveAll()
     {
         _vm.Save();
         AppData.SaveSettings(_vm.App);
+    }
+
+    private async void OnClosing(AppWindow sender, AppWindowClosingEventArgs args)
+    {
+        SaveAll();
         if (_closing || _vm.ExportTask.IsCompleted) return;
         // Stop a running export first, so that it can clean up its unfinished file.
         args.Cancel = true;

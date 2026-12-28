@@ -20,6 +20,7 @@ public sealed class PreviewPlayer
     private readonly Stopwatch _clock = new();
     private IReadOnlyList<ImageItem> _sequence = [];
     private Timeline _timeline;
+    private ProgressTrack? _progress;
     private FrameCache? _cache;
     private TimelinePosition _shown;
     private int _windowIndex = -1;
@@ -50,7 +51,7 @@ public sealed class PreviewPlayer
         var current = _shown.Index < _sequence.Count ? _sequence[_shown.Index] : null;
         _sequence = sequence;
         _first = sequence.Count == 0 ? default : sequence.Min(i => i.GetDate(_settings.DateSource).Date);
-        _timeline = new(sequence.Count, _settings);
+        ResetTimeline();
         int index = current is null ? 0 : Math.Max(0, sequence.ToList().IndexOf(current));
         if (sequence.Count == 0) Pause();
         _windowIndex = -1;
@@ -60,8 +61,21 @@ public sealed class PreviewPlayer
     /// <summary>Applies changed timing settings while keeping the current image.</summary>
     public void UpdateTiming()
     {
-        _timeline = new(_sequence.Count, _settings);
+        ResetTimeline();
         SeekToImage(_shown.Index);
+    }
+
+    private void ResetTimeline()
+    {
+        _timeline = new(_sequence, _settings);
+        ResetProgress();
+    }
+
+    /// <summary>Applies changes to the progress bar.</summary>
+    public void ResetProgress()
+    {
+        _progress = _settings.ShowProgress ? new(_sequence, _timeline, _settings, _strings.Culture) : null;
+        Redraw();
     }
 
     public void ResetCache()
@@ -71,7 +85,7 @@ public sealed class PreviewPlayer
         if (!_canvas.ReadyToDraw && _canvas.Device is null) return;
         var (w, h) = _settings.FrameSize;
         double scale = LongEdge / Math.Max(w, h);
-        _cache = new FrameCache(_canvas.Device, (int)(w * scale), (int)(h * scale), _settings.FitMode);
+        _cache = new FrameCache(_canvas.Device, (int)(w * scale), (int)(h * scale), _settings);
         _windowIndex = -1;
         Seek(Time);
     }
@@ -178,7 +192,7 @@ public sealed class PreviewPlayer
         // Wait for slow images instead of skipping them.
         if (!IsReady(position.Index) || (position.Blend > 0 && !IsReady(position.Index + 1))) return;
         Time = time;
-        if (position != _shown)
+        if (position != _shown || _progress is not null)
         {
             _shown = position;
             _canvas.Invalidate();
@@ -212,7 +226,7 @@ public sealed class PreviewPlayer
         ds.Transform = Matrix3x2.CreateScale(scale) * Matrix3x2.CreateTranslation(offset);
         if (_inspected is not null)
         {
-            FrameRenderer.Draw(ds, w, h, _settings, _cache.TryGet(_inspected.Path), null, 0, TextFor(_inspected));
+            FrameRenderer.Draw(ds, w, h, _settings, new(_cache.TryGet(_inspected.Path)), default, 0, TextFor(_inspected));
             return;
         }
         if (_shown.Index >= _sequence.Count) return;
@@ -222,10 +236,12 @@ public sealed class PreviewPlayer
         var current = _cache.TryGet(_sequence[index].Path);
         if (current is null && IsReady(index) && index > 0 && _cache.TryGet(_sequence[index - 1].Path) is { } before)
             (current, index) = (before, index - 1);
+        var pose = _sequence[index].Pose;
         var next = _shown.Blend > 0 ? _cache.TryGet(_sequence[_shown.Index + 1].Path) : null;
         if (next is not null && _shown.Blend >= 0.5f) index = _shown.Index + 1;
         var text = TextFor(_sequence[index]);
-        FrameRenderer.Draw(ds, w, h, _settings, current, next, _shown.Blend, text);
+        FrameRenderer.Draw(ds, w, h, _settings, new(current, pose), new(next, next is null ? null : _sequence[_shown.Index + 1].Pose), _shown.Blend, text);
+        _progress?.Draw(ds, w, h, _progress.At(Time));
         if (FrameDrawn is { } drawn)
             drawn(ds, FrameRenderer.PictureArea(new(0, 0, w, h), _settings, _shown.Blend >= 0.5f && next is not null ? next : current), text);
     }

@@ -12,7 +12,7 @@
         </StackPanel>
         <NavigationView x:Name="Sidebar" Grid.Row="1" IsBackButtonVisible="Collapsed" IsSettingsVisible="False" IsTitleBarAutoPaddingEnabled="False"
                         PaneDisplayMode="Auto" OpenPaneLength="248" ExpandedModeThresholdWidth="1240" CompactModeThresholdWidth="660"
-                        AlwaysShowHeader="False" SelectionChanged="OnNavigate">
+                        AlwaysShowHeader="False" SelectionChanged="OnNavigate" ItemInvoked="OnInvoked">
             <NavigationView.MenuItems>
                 <NavigationViewItem x:Name="NewTab">
                     <NavigationViewItem.Icon><FontIcon Glyph="&#xE710;" /></NavigationViewItem.Icon>
@@ -26,7 +26,13 @@
                 </NavigationViewItem>
             </NavigationView.MenuItems>
             <NavigationView.FooterMenuItems>
-                <NavigationViewItem x:Name="SettingsTab" Icon="Setting" />
+                <NavigationViewItem x:Name="UpdateTab" SelectsOnInvoked="False" Visibility="Collapsed">
+                    <NavigationViewItem.Icon><FontIcon Glyph="&#xE777;" /></NavigationViewItem.Icon>
+                    <NavigationViewItem.InfoBadge><InfoBadge /></NavigationViewItem.InfoBadge>
+                </NavigationViewItem>
+                <NavigationViewItem x:Name="SettingsTab" Icon="Setting">
+                    <NavigationViewItem.InfoBadge><InfoBadge x:Name="UpdateBadge" Visibility="Collapsed" /></NavigationViewItem.InfoBadge>
+                </NavigationViewItem>
             </NavigationView.FooterMenuItems>
             <ContentPresenter x:Name="PageHost" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
         </NavigationView>

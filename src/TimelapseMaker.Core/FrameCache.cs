@@ -3,8 +3,12 @@ using Microsoft.Graphics.Canvas;
 namespace TimelapseMaker.Core;
 
 /// <summary>Decodes images ahead of time and keeps only the requested window in graphics memory.</summary>
-public sealed class FrameCache(ICanvasResourceCreator device, int frameWidth, int frameHeight, FitMode fit) : IDisposable
+public sealed class FrameCache(ICanvasResourceCreator device, int frameWidth, int frameHeight, TimelapseSettings settings) : IDisposable
 {
+    // Aligned photos are often drawn larger than the frame.
+    private readonly double _detail = settings.AutoAlign ? 1.2 * settings.AlignZoom / 100 : 1;
+    private readonly FitMode _fit = settings.FitMode;
+
     private sealed class Entry
     {
         public readonly CancellationTokenSource Cancel = new();
@@ -43,7 +47,7 @@ public sealed class FrameCache(ICanvasResourceCreator device, int frameWidth, in
     private async Task<CanvasBitmap?> LoadAsync(string path, CancellationToken ct)
     {
         await _slots.WaitAsync(ct);
-        try { return await ImageLoader.LoadAsync(device, path, frameWidth, frameHeight, fit); }
+        try { return await ImageLoader.LoadAsync(device, path, (int)(frameWidth * _detail), (int)(frameHeight * _detail), _fit); }
         finally { _slots.Release(); }
     }
 

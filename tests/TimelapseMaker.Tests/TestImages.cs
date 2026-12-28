@@ -10,7 +10,14 @@ public sealed class TestFolder : IDisposable
 {
     public string Path { get; } = Directory.CreateTempSubdirectory("timelapse-tests-").FullName;
     public string File(string name) => System.IO.Path.Combine(Path, name);
-    public void Dispose() => Directory.Delete(Path, recursive: true);
+
+    public void Dispose()
+    {
+        // Objects of Windows that have read a file keep it open until they are collected.
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        Directory.Delete(Path, recursive: true);
+    }
 
     /// <summary>Saves an image whose pixels come from <paramref name="color"/> (x, y) => (r, g, b).</summary>
     public async Task<string> SaveAsync(string name, int w, int h, Func<int, int, (int R, int G, int B)> color,

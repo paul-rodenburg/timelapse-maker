@@ -25,7 +25,7 @@
                 </Grid>
             </Grid>
             <TextBlock Text="{x:Bind L.PhotosAndProjects}" Style="{StaticResource SettingGroup}" />
-            <Grid Style="{StaticResource Card}" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto">
+            <Grid Style="{StaticResource Card}" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto">
                 <Grid Grid.Row="0" Style="{StaticResource SettingRow}" ColumnDefinitions="38,*,Auto">
                     <FontIcon Glyph="&#xE8B7;" FontSize="22" VerticalAlignment="Center" />
                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="3">
@@ -45,6 +45,15 @@
                 </Grid>
                 <Border Grid.Row="3" Style="{StaticResource SettingDivider}" />
                 <Grid Grid.Row="4" Style="{StaticResource SettingRow}" ColumnDefinitions="38,*,Auto">
+                    <FontIcon Glyph="&#xE7B3;" FontSize="22" VerticalAlignment="Center" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="3">
+                        <TextBlock Text="{x:Bind L.Watch}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                        <TextBlock Text="{x:Bind L.WatchText}" Style="{StaticResource SettingDescription}" />
+                    </StackPanel>
+                    <ToggleSwitch Grid.Column="2" MinWidth="0" OnContent="" OffContent="" VerticalAlignment="Center" IsOn="{x:Bind App.WatchFolders, Mode=TwoWay}" AutomationProperties.Name="{x:Bind L.Watch}" />
+                </Grid>
+                <Border Grid.Row="5" Style="{StaticResource SettingDivider}" />
+                <Grid Grid.Row="6" Style="{StaticResource SettingRow}" ColumnDefinitions="38,*,Auto">
                     <FontIcon Glyph="&#xE9E9;" FontSize="22" VerticalAlignment="Center" />
                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="3">
                         <TextBlock Text="{x:Bind L.NewProjectSettings}" FontWeight="SemiBold" TextWrapping="Wrap" />
@@ -52,8 +61,17 @@
                     </StackPanel>
                     <Button x:Name="ResetDefaultsButton" Grid.Column="2" VerticalAlignment="Center" Content="{x:Bind L.Reset}" Click="OnResetDefaults" />
                 </Grid>
-                <Border Grid.Row="5" Style="{StaticResource SettingDivider}" />
-                <Grid Grid.Row="6" Style="{StaticResource SettingRow}" ColumnDefinitions="38,*,Auto">
+                <Border Grid.Row="7" Style="{StaticResource SettingDivider}" />
+                <Grid Grid.Row="8" Style="{StaticResource SettingRow}" ColumnDefinitions="38,*,Auto">
+                    <FontIcon Glyph="&#xE9CE;" FontSize="22" VerticalAlignment="Center" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="3">
+                        <TextBlock Text="{x:Bind L.AskExport}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                        <TextBlock Text="{x:Bind L.AskExportText}" Style="{StaticResource SettingDescription}" />
+                    </StackPanel>
+                    <ToggleSwitch Grid.Column="2" MinWidth="0" OnContent="" OffContent="" VerticalAlignment="Center" IsOn="{x:Bind App.AskExportLocation, Mode=TwoWay}" AutomationProperties.Name="{x:Bind L.AskExport}" />
+                </Grid>
+                <Border Grid.Row="9" Style="{StaticResource SettingDivider}" />
+                <Grid Grid.Row="10" Style="{StaticResource SettingRow}" ColumnDefinitions="38,*,Auto">
                     <FontIcon Glyph="&#xE78C;" FontSize="22" VerticalAlignment="Center" />
                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="3">
                         <TextBlock Text="{x:Bind L.ExportFolder}" FontWeight="SemiBold" TextWrapping="Wrap" />
@@ -76,16 +94,54 @@
                     <Button x:Name="OpenStorageButton" Grid.Column="2" VerticalAlignment="Center" Content="{x:Bind L.OpenLocation}" Click="OnOpenStorage" />
                 </Grid>
             </Grid>
-            <TextBlock Text="{x:Bind L.About}" Style="{StaticResource SettingGroup}" />
-            <Grid Style="{StaticResource Card}">
-                <Grid Style="{StaticResource SettingRow}" ColumnDefinitions="38,*">
-                    <Image Source="ms-appx:///Assets/AppIcon.ico" Width="30" Height="30" HorizontalAlignment="Left" />
-                    <StackPanel Grid.Column="1" Spacing="3">
-                        <TextBlock Text="Timelapse Maker" FontWeight="SemiBold" />
-                        <TextBlock x:Name="VersionText" Style="{StaticResource SettingDescription}" />
+            <TextBlock x:Name="UpdatesTitle" Text="{x:Bind L.Updates}" Style="{StaticResource SettingGroup}" />
+            <Grid Style="{StaticResource Card}" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto">
+                <StackPanel Padding="20,18" Spacing="12">
+                    <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="16" SizeChanged="OnUpdateHeaderSize">
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14" VerticalAlignment="Center">
+                            <Image Source="ms-appx:///Assets/AppIcon.ico" Width="38" Height="38" />
+                            <StackPanel Grid.Column="1" Spacing="3">
+                                <TextBlock Text="Timelapse Maker" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                <TextBlock x:Name="VersionText" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            </StackPanel>
+                        </Grid>
+                        <StackPanel x:Name="UpdateActions" Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                            <Button Content="{x:Bind L.ViewReleaseNotes}" Click="OnReleaseNotes" />
+                            <Button x:Name="CheckButton" Content="{x:Bind L.CheckForUpdates}" Style="{StaticResource AccentButtonStyle}" Click="OnCheckUpdates" />
+                        </StackPanel>
+                    </Grid>
+                    <TextBlock x:Name="UpdateStatus" Visibility="Collapsed" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                </StackPanel>
+                <Border Grid.Row="1" Style="{StaticResource SettingDivider}" />
+                <Grid Grid.Row="2" Style="{StaticResource SettingRow}" ColumnDefinitions="38,*,Auto">
+                    <FontIcon Glyph="&#xE72C;" FontSize="22" VerticalAlignment="Center" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="3">
+                        <TextBlock Text="{x:Bind L.AutoUpdates}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                        <TextBlock Text="{x:Bind L.AutoUpdatesText}" Style="{StaticResource SettingDescription}" />
                     </StackPanel>
+                    <ToggleSwitch Grid.Column="2" MinWidth="0" OnContent="" OffContent="" VerticalAlignment="Center" IsOn="{x:Bind App.AutomaticUpdates, Mode=TwoWay}" AutomationProperties.Name="{x:Bind L.AutoUpdates}" />
+                </Grid>
+                <Border Grid.Row="3" Style="{StaticResource SettingDivider}" />
+                <Grid Grid.Row="4" Style="{StaticResource SettingRow}" ColumnDefinitions="38,*,Auto">
+                    <FontIcon Glyph="&#xE8FF;" FontSize="22" VerticalAlignment="Center" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="3">
+                        <TextBlock Text="{x:Bind L.Prereleases}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                        <TextBlock Text="{x:Bind L.PrereleasesText}" Style="{StaticResource SettingDescription}" />
+                    </StackPanel>
+                    <ToggleSwitch x:Name="PrereleaseSwitch" Grid.Column="2" MinWidth="0" OnContent="" OffContent="" VerticalAlignment="Center" IsOn="{x:Bind App.Prereleases, Mode=TwoWay}" AutomationProperties.Name="{x:Bind L.Prereleases}" Toggled="OnPrereleases" />
+                </Grid>
+                <Border Grid.Row="5" Style="{StaticResource SettingDivider}" />
+                <Grid Grid.Row="6" Style="{StaticResource SettingRow}" ColumnDefinitions="38,*,Auto">
+                    <FontIcon Glyph="&#xE81C;" FontSize="22" VerticalAlignment="Center" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="3">
+                        <TextBlock Text="{x:Bind L.EarlierVersions}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                        <TextBlock Text="{x:Bind L.EarlierVersionsText}" Style="{StaticResource SettingDescription}" />
+                    </StackPanel>
+                    <Button x:Name="ChooseButton" Grid.Column="2" VerticalAlignment="Center" Click="OnChooseVersion" />
                 </Grid>
             </Grid>
+            <HyperlinkButton Content="GitHub" Margin="0,8,0,0" Click="OnGitHub" />
         </StackPanel>
     </ScrollViewer>
 </UserControl>

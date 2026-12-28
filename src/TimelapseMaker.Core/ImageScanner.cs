@@ -10,7 +10,7 @@ public sealed record ScanResult(List<ImageItem> Images, int Unreadable);
 public static partial class ImageScanner
 {
     public static readonly string[] Extensions =
-        [".jpg", ".jpeg", ".jpe", ".jfif", ".png", ".bmp", ".gif", ".tif", ".tiff", ".webp", ".heic", ".heif", ".avif", ".jxr"];
+        [".jpg", ".jpeg", ".jpe", ".jfif", ".png", ".bmp", ".gif", ".tif", ".tiff", ".webp", ".heic", ".heif", ".avif", ".jxr", ".dng"];
 
     private static readonly HashSet<string> ExtensionSet = new(Extensions, StringComparer.OrdinalIgnoreCase);
 
@@ -46,24 +46,40 @@ public static partial class ImageScanner
     {
         try
         {
+            if (await ReadMetadataAsync(path) is not var (taken, location)) return null;
             var info = new FileInfo(path);
-            using var stream = ImageLoader.OpenRead(path);
-            var decoder = await BitmapDecoder.CreateAsync(stream);
             return new ImageItem
             {
                 Path = path,
-                DateTaken = await ReadDateTakenAsync(decoder),
+                DateTaken = taken,
                 FileNameDate = DateFromFileName(info.Name),
                 FileCreated = info.CreationTime,
                 FileModified = info.LastWriteTime,
                 FileSize = info.Length,
-                Location = await ReadLocationAsync(decoder),
+                Location = location,
             };
         }
         catch (Exception) // Codecs report damaged files with many different exception types.
         {
             return null;
         }
+    }
+
+    /// <summary>Returns null, or throws, when the file is not a readable image.</summary>
+    private static async Task<(DateTime? Taken, GeoPoint? Location)?> ReadMetadataAsync(string path)
+    {
+        if (RawImage.IsRaw(path)) return RawImage.ReadMetadata(path);
+        try
+        {
+            if (!BundledCodec.WithoutWindows || !BundledCodec.Supports(path))
+            {
+                using var stream = ImageLoader.OpenRead(path);
+                var decoder = await BitmapDecoder.CreateAsync(stream);
+                return (await ReadDateTakenAsync(decoder), await ReadLocationAsync(decoder));
+            }
+        }
+        catch (Exception) when (BundledCodec.Supports(path)) { } // The extension for this format may not be installed.
+        return BundledCodec.ReadMetadata(path);
     }
 
     private static async Task<DateTime?> ReadDateTakenAsync(BitmapDecoder decoder)
@@ -93,10 +109,8 @@ public static partial class ImageScanner
             var p = await ReadPropertiesAsync(decoder, [.. Enumerable.Range(1, 6).Select(Tag)]);
             object? Get(int number) => p.GetValueOrDefault(Tag(number));
             if (Degrees(Get(2), Get(1), "S") is not { } latitude || Degrees(Get(4), Get(3), "W") is not { } longitude) continue;
-            // Cameras without a fix may write zeros.
-            if ((latitude == 0 && longitude == 0) || Math.Abs(latitude) > 90 || Math.Abs(longitude) > 180) return null;
             double? altitude = Get(6) is ulong a ? Rational(a) * (Get(5) is byte and 1 ? -1 : 1) : null;
-            return new(latitude, longitude, altitude is { } m && double.IsFinite(m) ? m : null);
+            return GeoPoint.Create(latitude, longitude, altitude);
         }
         return null;
 
@@ -120,7 +134,7 @@ public static partial class ImageScanner
         catch (Exception) { return []; } // Properties not supported by this format.
     }
 
-    private static bool IsPlausible(DateTime d) => d.Year is >= 1900 and < 2200;
+    internal static bool IsPlausible(DateTime d) => d.Year is >= 1900 and < 2200;
 
     /// <summary>Recognizes names such as IMG_20240131_142530.jpg, IMG-20240131-WA0001.jpg and 2024-01-31 14.25.30.png.</summary>
     public static DateTime? DateFromFileName(string name)
