@@ -73,8 +73,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private func showSettings(tab: SettingsTab?) {
         if let tab { navigation.tab = tab }
         if settingsWindow == nil {
-            // Like System Settings, the window has one width and grows in height.
-            let size = NSSize(width: 760, height: 600)
+            let size = NSSize(width: 740, height: 620)
             let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                                   backing: .buffered, defer: false)
             window.title = L.navSettings
@@ -83,10 +82,8 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             // SwiftUI would otherwise replace the size limits below.
             controller.sizingOptions = []
             window.contentViewController = controller
-            window.contentMinSize = NSSize(width: size.width, height: 480)
-            window.contentMaxSize = NSSize(width: size.width, height: .greatestFiniteMagnitude)
+            window.contentMinSize = NSSize(width: 700, height: 480)
             window.setContentSize(size)
-            window.collectionBehavior = .fullScreenNone
             window.isReleasedWhenClosed = false
             window.center()
             window.layoutIfNeeded()
@@ -148,6 +145,8 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc private func openFolder() { showMainWindow(); model.chooseFolder(new: true) }
     @objc private func addPhotos() { model.choosePhotos(new: false) }
     @objc private func addFolder() { model.chooseFolder(new: false) }
+    @objc private func newTimelinePhotos() { model.chooseTimeline(folder: false) }
+    @objc private func newTimelineFolder() { model.chooseTimeline(folder: true) }
     @objc private func checkForNew() { Task { await model.checkForNew() } }
     @objc private func findMoved() { model.findMoved() }
     @objc private func renameProject() { model.renaming = model.project.map(ProjectSummary.init) }
@@ -156,7 +155,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc private func redoStep() { if typing?.canRedo == true { NSApp.sendAction(Selector(("redo:")), to: nil, from: self) } else if mainIsFree { model.redo() } }
     @objc private func backUp() { model.backUp() }
     @objc private func restoreBackup() { showMainWindow(); model.chooseBackup() }
-    @objc private func exportVideo() { model.export() }
+    @objc private func exportTimelapse(_ item: NSMenuItem) { model.export(ExportFormat.allCases[item.tag]) }
     @objc private func toggleOptions() { model.showsOptions.toggle(); model.objectWillChange.send() }
     @objc private func togglePlay() { model.player.togglePlay() }
     @objc private func previous() { model.player.step(-1) }
@@ -175,13 +174,14 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let onProject = if case .project = model.page { model.project != nil } else { false }
         switch item.action {
         case #selector(newTimelapse), #selector(showProjects), #selector(openPhotos), #selector(openFolder), #selector(restoreBackup): return free
-        case #selector(addPhotos), #selector(addFolder), #selector(findMoved): return free && onProject && !model.adding
-        case #selector(checkForNew): return free && onProject && !model.adding && model.hasFolders
-        case #selector(renameProject), #selector(backUp): return free && onProject
-        case #selector(duplicateProject): return free && onProject && model.canDuplicate()
+        case #selector(addPhotos), #selector(addFolder): return free && onProject && !model.adding
+        case #selector(newTimelinePhotos), #selector(newTimelineFolder), #selector(findMoved): return free && model.onProject && !model.adding
+        case #selector(checkForNew): return free && model.onProject && !model.adding && model.hasFolders
+        case #selector(renameProject), #selector(backUp): return free && model.onProject
+        case #selector(duplicateProject): return free && model.onProject && model.canDuplicate()
         case #selector(undoStep): return typing?.canUndo == true || mainIsFree && model.canUndo
         case #selector(redoStep): return typing?.canRedo == true || mainIsFree && model.canRedo
-        case #selector(exportVideo): return free && onProject && model.canExport
+        case #selector(exportTimelapse): return free && onProject && model.canExport
         case #selector(toggleOptions): return onProject
         case #selector(togglePlay):
             item.title = model.player.isPlaying ? L.pause : L.play
@@ -192,6 +192,18 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         case #selector(previous), #selector(next), #selector(playFullScreen): return usable && onProject && !model.sequence.isEmpty
         case #selector(toggleSidebar): return NSApp.keyWindow === mainWindow
         default: return true
+        }
+    }
+
+    /// The formats to export to, for the menu bar and the button in the toolbar.
+    func addExports(to menu: NSMenu) {
+        for (title, formats) in [(L.exportVideos, ExportFormat.videos), (L.exportProjects, ExportFormat.projects)] {
+            menu.addItem(.sectionHeader(title: title))
+            for format in formats {
+                let item = menu.addItem(withTitle: format.title + "…", action: #selector(exportTimelapse), keyEquivalent: "")
+                item.target = self
+                item.tag = ExportFormat.allCases.firstIndex(of: format)!
+            }
         }
     }
 
@@ -234,6 +246,8 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         file.addItem(.separator())
         add(file, L.addPhotos + "…", #selector(addPhotos), "i")
         add(file, L.addFolder + "…", #selector(addFolder), "i", [.command, .shift])
+        add(file, L.newTimelinePhotos + "…", #selector(newTimelinePhotos))
+        add(file, L.newTimelineFolder + "…", #selector(newTimelineFolder))
         add(file, L.checkForNew, #selector(checkForNew), "r")
         add(file, L.relink, #selector(findMoved))
         file.addItem(.separator())
@@ -242,7 +256,10 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         add(file, L.backup, #selector(backUp))
         add(file, L.backupRestore + "…", #selector(restoreBackup))
         file.addItem(.separator())
-        add(file, L.export + "…", #selector(exportVideo), "e")
+        let export = NSMenu(title: L.export)
+        file.addItem(withTitle: L.export, action: nil, keyEquivalent: "").submenu = export
+        addExports(to: export)
+        export.items.first { $0.action != nil }?.keyEquivalent = "e"
         file.addItem(.separator())
         add(file, L.closeWindow, #selector(NSWindow.performClose(_:)), "w", mine: false)
 

@@ -99,18 +99,17 @@ public sealed partial class TimelapseSettings : ObservableObject
         }
     }
 
-    [JsonIgnore] public uint Bitrate
+    [JsonIgnore] public uint Bitrate => BitrateFor(Codec);
+
+    public uint BitrateFor(VideoCodec codec)
     {
-        get
+        var (w, h) = FrameSize;
+        double bitsPerPixel = Quality switch
         {
-            var (w, h) = FrameSize;
-            double bitsPerPixel = Quality switch
-            {
-                VideoQuality.Small => 0.06, VideoQuality.High => 0.25, _ => 0.13,
-            };
-            if (Codec == VideoCodec.Hevc) bitsPerPixel *= 0.65;
-            return (uint)Math.Clamp(w * (double)h * Fps * bitsPerPixel, 1_000_000, 120_000_000);
-        }
+            VideoQuality.Small => 0.06, VideoQuality.High => 0.25, _ => 0.13,
+        };
+        if (codec == VideoCodec.Hevc) bitsPerPixel *= 0.65;
+        return (uint)Math.Clamp(w * (double)h * Fps * bitsPerPixel, 1_000_000, 120_000_000);
     }
 
     public TimelapseSettings Clone() => FromJson(ToJson());

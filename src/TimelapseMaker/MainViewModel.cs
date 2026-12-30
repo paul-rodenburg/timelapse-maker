@@ -9,9 +9,9 @@ namespace TimelapseMaker;
 
 public enum MessageKind { Info, Success, Error }
 
-/// <param name="Video">An exported video the message is about.</param>
+/// <param name="Exported">A video or project file the message is about.</param>
 /// <param name="OffersRelink">Shows a button to look for the missing photos.</param>
-public sealed record AppMessage(MessageKind Kind, string Text, string? Video = null, bool OffersRelink = false);
+public sealed record AppMessage(MessageKind Kind, string Text, string? Exported = null, bool OffersRelink = false);
 
 /// <summary>State that outlives the pages: app settings, the open project, its sequence and the export.</summary>
 public sealed partial class MainViewModel : ObservableObject
@@ -27,6 +27,7 @@ public sealed partial class MainViewModel : ObservableObject
     private bool _restoring, _together; // Settings change through undo, or several at once.
     private bool _working; // Photos are being unlocked or looked up; undo has to wait.
     private bool _comparing;
+    private ProjectTimeline? _shown; // The timeline whose settings and references the screen has.
     private bool _opened; // The photos of the open project have been compared once.
 
     public MainViewModel(AppSettings app, ProjectStore store)
@@ -50,10 +51,14 @@ public sealed partial class MainViewModel : ObservableObject
     public Strings L => Strings.For(App.Language);
 
     public Project? Project { get; private set; }
+
+    /// <summary>The timeline of the project that is showing.</summary>
+    public ProjectTimeline? Timeline => Project?.Current;
+    public bool HasTimelines => Project is { Timelines.Count: > 1 };
     public IReadOnlyList<ImageItem> Sequence { get; private set; } = [];
     public IReadOnlyList<ImageItem> LeftOut { get; private set; } = [];
     public ObservableCollection<FrameItem> References { get; } = [];
-    public int ManualCount => Project?.Images.Count(i => i.Manual != ManualChoice.None) ?? 0;
+    public int ManualCount => Timeline?.Images.Count(i => i.Manual != ManualChoice.None) ?? 0;
     public Task ExportTask { get; private set; } = Task.CompletedTask;
 
     /// <summary>The image to show when the page of the project opens again.</summary>
@@ -85,13 +90,17 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>Aligning started, or finished with other positions for the photos.</summary>
     public event Action? AlignChanged;
 
-    /// <summary>Another project was opened, or the open one was renamed or closed.</summary>
+    /// <summary>Another project was opened, or the open one was renamed or closed, or its list of timelines changed.</summary>
     public event Action? ProjectChanged;
+
+    /// <summary>Another timeline of the open project is showing.</summary>
+    public event Action? TimelineChanged;
 
     // ---- Projects ----
 
     /// <summary>Starts a project with the given photos. It is saved once it contains any.</summary>
-    public Task CreateProjectAsync(IReadOnlyList<PhotoSource> sources)
+    /// <param name="minimum">How many photos have to look alike to make a timeline, or null for one timeline with all photos.</param>
+    public Task CreateProjectAsync(IReadOnlyList<PhotoSource> sources, int? minimum)
     {
         var first = sources[0];
         var name = Path.GetFileName(first.IsFolder ? Path.TrimEndingDirectorySeparator(first.Path) : Path.GetDirectoryName(first.Path));
@@ -100,7 +109,7 @@ public sealed partial class MainViewModel : ObservableObject
             Name = UniqueName(string.IsNullOrWhiteSpace(name) ? L.DefaultFileName : name),
             Settings = App.Defaults.Clone(),
         });
-        return AddAsync(sources);
+        return minimum is { } m ? FindAsync(sources, m) : AddAsync(sources);
     }
 
     public string UniqueName(string name)
@@ -134,9 +143,9 @@ public sealed partial class MainViewModel : ObservableObject
 
     private async Task FinishOpeningAsync(Project project)
     {
-        if (App.CheckForNewOnOpen && project.Sources.Any(s => s.IsFolder)) await CheckForNewAsync(quiet: true);
+        if (App.CheckForNewOnOpen && project.AllSources.Any(s => s.IsFolder)) await CheckForNewAsync(quiet: true);
         else await CompareAsync();
-        int missing = project.Images.Count(i => i.Missing);
+        int missing = project.MissingCount;
         if (missing > 0 && project == Project && Message is null)
             Message = new(MessageKind.Info, L.Format(L.MissingPhotos, missing), OffersRelink: true);
     }
@@ -167,18 +176,105 @@ public sealed partial class MainViewModel : ObservableObject
         _saveTimer.Stop();
         BusyText = null;
         Message = null;
-        if (Project is not null) Project.Settings.PropertyChanged -= OnSettingChanged;
         Project = project;
-        if (project is not null) project.Settings.PropertyChanged += OnSettingChanged;
-        CurrentIndex = 0;
+        ListenToTimeline();
         _newFingerprints = _opened = _comparing = false;
-        RefreshReferenceItems();
         Rebuild();
         UpdateWatcher();
-        SaveState = project is { Images.Count: > 0 } ? SaveState.Saved : SaveState.None;
+        SaveState = project is { IsEmpty: false } ? SaveState.Saved : SaveState.None;
         if (project is not null) _history.Reset(Capture());
         HistoryChanged();
         ProjectChanged?.Invoke();
+    }
+
+    // ---- Timelines ----
+
+    private void ListenToTimeline()
+    {
+        if (_shown is not null) _shown.Settings.PropertyChanged -= OnSettingChanged;
+        _shown = Timeline;
+        if (_shown is not null) _shown.Settings.PropertyChanged += OnSettingChanged;
+        CurrentIndex = 0;
+        RefreshReferenceItems();
+    }
+
+    /// <summary>Takes over the timeline that the project shows now. The sequence still has to be built.</summary>
+    private void ShowCurrent()
+    {
+        if (Timeline == _shown) return;
+        _align.Cancel();
+        ListenToTimeline();
+        Message = null;
+        TimelineChanged?.Invoke();
+    }
+
+    public void ShowTimeline(ProjectTimeline timeline)
+    {
+        if (Project is not { } project || project.Current == timeline || !project.Timelines.Contains(timeline)) return;
+        project.Current = timeline;
+        _history.Refresh(Capture());
+        ShowCurrent();
+        Rebuild();
+        MarkDirty(); // Which one is showing is saved too.
+    }
+
+    public void RenameTimeline(ProjectTimeline timeline, string name)
+    {
+        if (Project is null || string.IsNullOrWhiteSpace(name)) return;
+        timeline.Name = name.Trim();
+        MarkDirty();
+        Record();
+        ProjectChanged?.Invoke();
+    }
+
+    public void DeleteTimeline(ProjectTimeline timeline)
+    {
+        if (Project is not { } project || !HasTimelines || IsAdding || _working) return;
+        _history.Refresh(Capture()); // So that undo shows what is showing now.
+        project.RemoveTimeline(timeline);
+        ShowCurrent();
+        UpdateWatcher();
+        Rebuild();
+        MarkDirty();
+        Record();
+        ProjectChanged?.Invoke();
+    }
+
+    public bool CanEditProject => Project is not null && !IsAdding && !_working && ExportTask.IsCompleted;
+    public bool CanMerge => HasTimelines && CanEditProject;
+
+    public bool Merge(TimelineMerge plan)
+    {
+        if (Project is not { } project || !CanMerge || !plan.Valid(project)) return false;
+        _history.Refresh(Capture());
+        if (!plan.Apply(project)) return false;
+        ShowCurrent();
+        UpdateWatcher();
+        Rebuild();
+        MarkDirty();
+        Record();
+        ProjectChanged?.Invoke();
+        _ = CompareAsync();
+        return true;
+    }
+
+    public void SetWatchFolders(bool? watch)
+    {
+        if (Project is not { } project || !CanEditProject || project.WatchFolders == watch) return;
+        project.WatchFolders = watch;
+        UpdateWatcher();
+        MarkDirty();
+        Record();
+    }
+
+    public void SetMinimum(int value)
+    {
+        if (Project?.Automatic is not { } search || !CanEditProject || search.Minimum == value
+            || value is < Grouping.LeastMinimum or > Grouping.MostMinimum) return;
+        search.Minimum = value;
+        search.Pending = true;
+        MarkDirty();
+        Record("minimum");
     }
 
     // ---- Undo ----
@@ -206,6 +302,7 @@ public sealed partial class MainViewModel : ObservableObject
         _together = true;
         try { change(); }
         finally { _together = false; }
+        MarkDirty();
         Record();
     }
 
@@ -215,30 +312,30 @@ public sealed partial class MainViewModel : ObservableObject
     private void Restore(ProjectState? state)
     {
         if (state is null || Project is not { } project) return;
-        var name = project.Name;
-        int count = project.Images.Count;
+        int count = project.Items.Count();
         bool compare;
         _restoring = true;
         try
         {
             compare = state.Restore(project);
-            Restored?.Invoke();
+            if (Timeline == _shown) Restored?.Invoke();
         }
         finally { _restoring = false; }
-        if (project.Images.Count != count) Message = null; // It is about the photos that came or went.
+        ShowCurrent();
+        if (project.Items.Count() != count) Message = null; // It is about the photos that came or went.
         if (compare) _newFingerprints = true; // The file may lack those of photos that came back.
         RefreshReferenceItems();
         UpdateWatcher();
         Rebuild();
         MarkDirty();
         HistoryChanged();
-        if (project.Name != name) ProjectChanged?.Invoke();
+        ProjectChanged?.Invoke();
         if (compare) _ = CompareAsync();
     }
 
     // ---- Watching folders ----
 
-    private void UpdateWatcher() => _watcher.Watch(App.WatchFolders ? Project?.Sources ?? [] : []);
+    private void UpdateWatcher() => _watcher.Watch((Project?.WatchFolders ?? App.WatchFolders) ? Project?.AllSources ?? [] : []);
 
     private void OnPhotosAppeared()
     {
@@ -249,7 +346,7 @@ public sealed partial class MainViewModel : ObservableObject
     private void MarkDirty()
     {
         _dirty = true;
-        SaveState = Project is { Images.Count: > 0 } ? SaveState.Saving : SaveState.None;
+        SaveState = Project is { IsEmpty: false } ? SaveState.Saving : SaveState.None;
         _saveTimer.Interval = TimeSpan.FromSeconds(1);
         _saveTimer.Start();
     }
@@ -258,7 +355,7 @@ public sealed partial class MainViewModel : ObservableObject
     public void Save()
     {
         _saveTimer.Stop();
-        if (!_dirty || Project is null || Project.Images.Count == 0) return;
+        if (!_dirty || Project is null || Project.IsEmpty) return;
         try
         {
             _store.Save(Project, _newFingerprints);
@@ -280,7 +377,7 @@ public sealed partial class MainViewModel : ObservableObject
         switch (e.PropertyName)
         {
             case nameof(TimelapseSettings.MatchMode) or nameof(TimelapseSettings.UseLocation):
-                Project!.ScoreOpen();
+                _shown!.ScoreOpen();
                 Rebuild();
                 break;
             case nameof(TimelapseSettings.Order) or nameof(TimelapseSettings.DateSource)
@@ -303,18 +400,39 @@ public sealed partial class MainViewModel : ObservableObject
         .Where(p => Directory.Exists(p) || ImageScanner.IsImage(p))
         .Select(p => new PhotoSource(p, Directory.Exists(p), App.IncludeSubfolders)).ToList();
 
+    /// <summary>Adds photos to the timeline that is showing.</summary>
     public Task AddAsync(IReadOnlyList<PhotoSource> sources) =>
-        AddAsync((project, progress, ct) => project.AddAsync(sources, progress, ct), quiet: false, isStep: true);
+        AddAsync((project, progress, ct) => project.Current.AddAsync(sources, null, progress, ct), quiet: false, isStep: true);
+
+    /// <summary>Makes timelines of the given photos.</summary>
+    /// <param name="minimum">How many photos have to look alike to make a timeline, or null for one timeline with all photos.</param>
+    public Task AddTimelinesAsync(IReadOnlyList<PhotoSource> sources, int? minimum) => minimum is { } m ? FindAsync(sources, m)
+        : AddAsync(async (project, progress, ct) =>
+        {
+            var timeline = new ProjectTimeline { Settings = App.Defaults.Clone() };
+            var result = await timeline.AddAsync(sources, null, progress, ct);
+            if (timeline.Images.Count > 0) project.AddTimeline(timeline, L);
+            return result;
+        }, quiet: false, isStep: true);
+
+    private Task FindAsync(IReadOnlyList<PhotoSource> sources, int minimum) => AddAsync(async (project, progress, ct) =>
+    {
+        var result = await project.FindAsync(sources, minimum, App.Defaults, L, progress,
+            looking: () => SetBusy(L.FindingSimilar, 0, 0), comparing: ProgressFor(L.FindingSimilar, ct), ct: ct);
+        if (!project.Timelines.Exists(t => t.Found)) project.StopSearching();
+        return result;
+    }, quiet: false, isStep: true, minimum);
 
     /// <param name="quiet">Only report when there is something new.</param>
     public Task CheckForNewAsync(bool quiet = false) =>
-        AddAsync((project, progress, ct) => project.CheckForNewAsync(progress, ct), quiet);
+        AddAsync((project, progress, ct) => project.CheckForNewAsync(App.Defaults, L, progress, ct), quiet);
 
     /// <param name="isStep">The user chose what to add, so undo can take it out again.</param>
-    private async Task AddAsync(Func<Project, IProgress<(int, int)>, CancellationToken, Task<AddResult>> add, bool quiet, bool isStep = false)
+    /// <param name="minimum">That of a search for new timelines.</param>
+    private async Task AddAsync(Func<Project, IProgress<(int, int)>, CancellationToken, Task<AddResult>> add, bool quiet, bool isStep = false, int? minimum = null)
     {
         if (Project is not { } project || IsAdding || _working) return;
-        bool isFirst = !_opened, wasEmpty = project.Images.Count == 0;
+        bool isFirst = !_opened, wasEmpty = project.IsEmpty;
         _opened = true;
         IsAdding = true;
         if (!quiet) Message = null;
@@ -330,7 +448,7 @@ public sealed partial class MainViewModel : ObservableObject
         IsAdding = false;
         BusyText = null;
         UpdateWatcher();
-        if (quiet && result.Added.Count == 0 && result.Replaced == 0 && result.UnavailableFolders.Count == 0 && !comparing && !isFirst)
+        if (quiet && result.Added.Count == 0 && result.Timelines.Count == 0 && result.Replaced == 0 && result.UnavailableFolders.Count == 0 && !comparing && !isFirst)
         {
             ScheduleAlign(); // Nothing changed.
             return;
@@ -346,36 +464,43 @@ public sealed partial class MainViewModel : ObservableObject
         else if (result.Replaced > 0) _history.Reset(Capture()); // The earlier steps are about photos that made way.
         else
         {
-            if (result.Added.Count > 0) _history.Rewrite(s => s.With(result.Added, project.Batch));
+            if (result.Timelines.Count > 0) _history.Reset(Capture()); // The earlier steps do not know where these photos belong.
+            else if (result.Added.Count > 0) _history.Rewrite(s => s.With(result.Placed));
             _history.Refresh(Capture());
         }
         HistoryChanged();
+        ShowCurrent();
         Rebuild();
+        ProjectChanged?.Invoke(); // There may be more timelines.
         await CompareAsync();
         if (project != Project) return;
 
         var parts = new List<string>();
-        if (project.Images.Count == 0) parts.Add(L.NoPhotos);
+        var used = project.Timelines.SelectMany(t => t.Sequence()).ToHashSet();
+        if (project.IsEmpty) parts.Add(L.NoPhotos);
+        else if (minimum is { } m && result.Timelines.Count == 0) parts.Add(L.Format(wasEmpty ? L.NoneSimilar : L.NoneSimilarAdded, m));
+        else if (result.Timelines.Count > 0)
+            parts.Add(L.Format(L.TimelinesFound, result.Timelines.Count, project.Automatic?.Images.Count(i => i.Manual != ManualChoice.Exclude) ?? 0));
         else if (result.Added.Count == 0) { if (!quiet) parts.Add(L.NoNewPhotos); }
-        else if (project.Batch > 1) parts.Add(L.Format(L.AddedPhotos, result.Added.Count, result.Added.Intersect(Sequence).Count()));
+        else if (!wasEmpty) parts.Add(L.Format(L.AddedPhotos, result.Added.Count, result.Added.Count(used.Contains)));
         if (result.Unreadable > 0 && (!quiet || result.Added.Count > 0)) parts.Add(L.Format(L.Unreadable, result.Unreadable));
         if (result.UnavailableFolders.Count > 0) parts.Add(L.Format(L.FolderUnavailable, string.Join(", ", result.UnavailableFolders)));
         if (parts.Count > 0)
             Message = new(result.UnavailableFolders.Count > 0 ? MessageKind.Error : MessageKind.Info, string.Join(" ", parts),
-                OffersRelink: project.Images.Exists(i => i.Missing));
+                OffersRelink: project.MissingCount > 0);
     }
 
     public async Task AddReferencesAsync(IEnumerable<string> paths)
     {
-        if (Project is not { } project) return;
+        if (Project is not { } project || Timeline is not { } timeline) return;
         bool failed = false;
         foreach (var path in paths)
         {
             bool Same(ImageItem i) => string.Equals(i.Path, path, StringComparison.OrdinalIgnoreCase);
-            if (project.References.Any(Same)) continue;
-            var item = project.Images.Find(Same) ?? await ImageScanner.ReadAsync(path);
+            if (timeline.References.Any(Same)) continue;
+            var item = timeline.Images.Find(Same) ?? await ImageScanner.ReadAsync(path);
             if (item is null) failed = true;
-            else project.References.Add(item);
+            else timeline.References.Add(item);
         }
         if (project != Project) return;
         if (failed) Message = new(MessageKind.Error, L.ReferenceFailed);
@@ -386,8 +511,8 @@ public sealed partial class MainViewModel : ObservableObject
 
     public Task RemoveReferenceAsync(ImageItem? item)
     {
-        if (item is null) Project!.References.Clear();
-        else Project!.References.Remove(item);
+        if (item is null) Timeline!.References.Clear();
+        else Timeline!.References.Remove(item);
         Record();
         RefreshReferenceItems();
         return CompareAsync();
@@ -396,7 +521,7 @@ public sealed partial class MainViewModel : ObservableObject
     public void RefreshReferenceItems()
     {
         References.Clear();
-        foreach (var r in Project?.References ?? []) References.Add(new FrameItem(r, L, Project!.Settings.DateSource));
+        foreach (var r in Timeline?.References ?? []) References.Add(new FrameItem(r, L, Timeline!.Settings.DateSource));
     }
 
     /// <summary>Judges all photos again, including the ones that were locked in.</summary>
@@ -406,7 +531,7 @@ public sealed partial class MainViewModel : ObservableObject
         _compare.Cancel();
         _working = true;
         SetBusy(L.Comparing, 0, 0);
-        await project.UnlockAsync();
+        await project.Current.UnlockAsync();
         if (project != Project) return;
         _working = false;
         Record();
@@ -441,12 +566,12 @@ public sealed partial class MainViewModel : ObservableObject
         Record();
     }
 
-    public void ClearManual() => SetManual(Project!.Images, ManualChoice.None);
+    public void ClearManual() => SetManual(Timeline!.Images, ManualChoice.None);
 
     private void Rebuild()
     {
-        Sequence = Project?.Sequence() ?? [];
-        LeftOut = Project?.Rejected() ?? [];
+        Sequence = Timeline?.Sequence() ?? [];
+        LeftOut = Timeline?.Rejected() ?? [];
         SequenceChanged?.Invoke();
         ScheduleAlign();
     }
@@ -457,7 +582,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         _align.Cancel();
         _alignTimer.Stop();
-        bool pending = Project?.Settings.AutoAlign == true && Aligner.NeedsWork(Sequence);
+        bool pending = Timeline?.Settings.AutoAlign == true && Aligner.NeedsWork(Sequence);
         if (pending) _alignTimer.Start();
         if (pending == IsAlignPending) return;
         IsAlignPending = pending;
@@ -466,9 +591,9 @@ public sealed partial class MainViewModel : ObservableObject
 
     private async Task AlignAsync()
     {
-        if (Project is not { } project || IsAdding || BusyText is not null) return; // Scheduled again when that is done.
+        if (Project is not { } project || Timeline is not { } timeline || IsAdding || BusyText is not null) return; // Scheduled again when that is done.
         var ct = Restart(ref _align);
-        var settings = project.Settings;
+        var settings = timeline.Settings;
         var images = Sequence.OrderBy(i => i.GetDate(settings.DateSource).Date).ToList();
         SetBusy(L.Aligning, 0, 0);
         string? problem = null;
@@ -486,7 +611,7 @@ public sealed partial class MainViewModel : ObservableObject
             return;
         }
         // The positions are relative to these photos only, so others have to be aligned when they join in.
-        foreach (var image in project.Images.Except(images)) (image.AlignChecked, image.Pose) = (false, null);
+        foreach (var image in timeline.Images.Except(images)) (image.AlignChecked, image.Pose) = (false, null);
         IsAlignPending = false;
         BusyText = null;
         MarkDirty();
@@ -527,7 +652,7 @@ public sealed partial class MainViewModel : ObservableObject
             UpdateWatcher();
             await CompareAsync();
         }
-        int missing = project.Images.Count(i => i.Missing);
+        int missing = project.MissingCount;
         var text = found == 0 ? L.RelinkNone : L.Format(L.RelinkDone, found);
         if (missing > 0) text += " " + L.Format(L.MissingPhotos, missing);
         Message = new(found == 0 ? MessageKind.Error : MessageKind.Success, text, OffersRelink: missing > 0);
@@ -538,10 +663,13 @@ public sealed partial class MainViewModel : ObservableObject
     public void CancelExport() => _export.Cancel();
 
     /// <summary>Exports a snapshot of the current timelapse; returns the number of skipped images.</summary>
-    public Task<int> ExportAsync(string path, IProgress<double> progress)
+    public Task<int> ExportAsync(string path, ExportFormat format, IProgress<double> progress)
     {
         var ct = Restart(ref _export);
-        var task = VideoExporter.ExportAsync(Sequence, Project!.Settings.Clone(), L.Culture, path, progress, ct);
+        var settings = Timeline!.Settings.Clone();
+        settings.Codec = format == ExportFormat.Hevc ? VideoCodec.Hevc : VideoCodec.H264;
+        var task = format.IsVideo() ? VideoExporter.ExportAsync(Sequence, settings, L.Culture, path, progress, ct)
+            : EditorProject.ExportAsync(Sequence, settings, format, path, progress, ct);
         ExportTask = task.ContinueWith(_ => { }, TaskScheduler.Default); // Never faults; for waiting only.
         return task;
     }

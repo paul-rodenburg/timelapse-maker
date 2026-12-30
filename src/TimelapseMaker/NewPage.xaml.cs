@@ -58,11 +58,11 @@ public sealed partial class NewPage : UserControl, IPage
 
     private async void OnSelectFolder(object sender, RoutedEventArgs e)
     {
-        if (await Pickers.FolderAsync(_window.AppWindow.Id) is { } folder) _window.StartProject([folder]);
+        if (await Pickers.FolderAsync(_window.AppWindow.Id) is { } folder) await _window.StartProjectAsync([folder]);
     }
 
     private async void OnSelectPhotos(object sender, RoutedEventArgs e) =>
-        _window.StartProject(await Pickers.ImagesAsync(_window.AppWindow.Id));
+        await _window.StartProjectAsync(await Pickers.ImagesAsync(_window.AppWindow.Id));
 
     private void OnDragOver(object sender, DragEventArgs e)
     {
@@ -78,6 +78,6 @@ public sealed partial class NewPage : UserControl, IPage
         DropOutline.Opacity = 0.45;
         if (!e.DataView.Contains(StandardDataFormats.StorageItems)) return;
         var items = await e.DataView.GetStorageItemsAsync();
-        _window.StartProject(items.Select(i => i.Path));
+        await _window.StartProjectAsync(items.Select(i => i.Path));
     }
 }

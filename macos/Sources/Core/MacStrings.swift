@@ -63,6 +63,13 @@ extension L {
     static var sourceCode: String { t("Source Code and Issues", "Broncode en problemen") }
 
     // Settings and updates
+    static var search: String { t("Search", "Zoek") }
+    static var noResults: String { t("No Results for “{0}”", "Geen resultaten voor ‘{0}’") }
+    static var forward: String { t("Forward", "Vooruit") }
+    static var softwareUpdate: String { t("Software update", "Software-update") }
+    static var viewNotes: String { t("View…", "Bekijk…") }
+    static var versionTitle: String { t("Version", "Versie") }
+    static var available: String { t("Available", "Beschikbaar") }
     static var generalText: String { t("Choose a language and how the app looks.", "Kies een taal en hoe de app eruitziet.") }
     static var photosText: String { t("Choose how photos are found and what new projects start with.", "Kies hoe foto’s worden gevonden en waar nieuwe projecten mee beginnen.") }
     static var exportTab: String { t("Export", "Exporteren") }

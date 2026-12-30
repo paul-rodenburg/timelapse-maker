@@ -138,7 +138,7 @@ struct OptionsView: View {
             } else {
                 Button(L.pickDate) {
                     // Starts at the first or last photo, so that choosing begins with everything included.
-                    let dates = (model.project?.images ?? []).map { $0.date(s.dateSource) }
+                    let dates = (model.timeline?.images ?? []).map { $0.date(s.dateSource) }
                     model.settings[keyPath: path] = (last ? dates.max() : dates.min()) ?? Date()
                 }
             }
@@ -160,7 +160,7 @@ struct OptionsView: View {
                 }
             }
             Button(L.removeAllReferences) { model.removeReference(nil) }
-            if let locked = model.project?.lockedCount, locked > 0 {
+            if let locked = model.timeline?.lockedCount, locked > 0 {
                 Label { Help(L.format(L.locked, locked)) } icon: { Image(systemName: "lock") }
                 Button(L.reanalyze) { Task { await model.reanalyze() } }.disabled(model.busyText != nil).help(L.reanalyzeText)
             }
@@ -222,9 +222,9 @@ struct OptionsView: View {
         ChoicePicker(L.resolution, ["720p (HD)", "1080p (Full HD)", "1440p (QHD)", "2160p (4K)"], $model.settings.resolution)
         ChoicePicker(L.frameRate, [24, 25, 30, 60].map { L.format(L.framesPerSecond, $0) }, $model.settings.frameRate)
         ChoicePicker(L.quality, L.qualities, $model.settings.quality)
-        ChoicePicker(L.codec, L.codecs, $model.settings.codec)
         if model.player.duration > 0 {
-            let megabytes = Double(s.bitrate) / 8 * model.player.duration / 1_000_000
+            // For H.264; H.265 stays below it.
+            let megabytes = Double(s.with(.h264).bitrate) / 8 * model.player.duration / 1_000_000
             Help(L.format(L.estimatedSize, L.number(max(1, Int(megabytes.rounded(.up))))))
         }
     }

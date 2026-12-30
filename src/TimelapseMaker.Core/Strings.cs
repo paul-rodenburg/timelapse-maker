@@ -13,6 +13,13 @@ public sealed class Strings
     public required CultureInfo Culture { get; init; }
 
     public required string Export { get; init; }
+    public required string ExportVideos { get; init; }
+    public required string ExportProjects { get; init; }
+    public required string ExportPremiere { get; init; }
+    public required string ExportFinalCut { get; init; }
+    public required string ExportingProject { get; init; }
+    public required string ExportProjectDone { get; init; }
+    public required string ExportProjectFailed { get; init; }
     public required string Language { get; init; }
     public required string NoMatchTitle { get; init; }
     public required string NoMatchText { get; init; }
@@ -81,7 +88,6 @@ public sealed class Strings
     public required string FramesPerSecond { get; init; } // {0} = number
     public required string Quality { get; init; }
     public required string[] Qualities { get; init; }
-    public required string Codec { get; init; }
     public required string[] Codecs { get; init; }
     public required string EstimatedSize { get; init; } // {0} = MB
 
@@ -92,6 +98,7 @@ public sealed class Strings
     public required string ReferenceFailed { get; init; }
 
     public required string VideoFile { get; init; }
+    public required string ProjectFile { get; init; }
     public required string DefaultFileName { get; init; }
     public required string Exporting { get; init; }
     public required string TimeLeft { get; init; } // {0} = time
@@ -118,6 +125,36 @@ public sealed class Strings
     public required string RecentProjects { get; init; }
     public required string ProjectsText { get; init; }
     public required string NoProjects { get; init; }
+    public required string TimelineNumber { get; init; } // {0} = number
+    public required string TimelineCount { get; init; }
+    public required string Timeline { get; init; }
+    public required string NewTimelinePhotos { get; init; }
+    public required string NewTimelineFolder { get; init; }
+    public required string RenameTimeline { get; init; }
+    public required string Merge { get; init; }
+    public required string MergeTimelines { get; init; }
+    public required string MergeWith { get; init; }
+    public required string MergeHelp { get; init; }
+    public required string MergeSettings { get; init; }
+    public required string MergeName { get; init; }
+    public required string MergeAlignment { get; init; }
+    public required string MergePlayback { get; init; }
+    public required string ProjectSettings { get; init; }
+    public required string Timelines { get; init; }
+    public required string[] WatchOptions { get; init; }
+    public required string DeleteTimeline { get; init; }
+    public required string ModeTitle { get; init; }
+    public required string ContinueText { get; init; }
+    public required string ModeManual { get; init; }
+    public required string ModeManualText { get; init; }
+    public required string ModeAutomatic { get; init; }
+    public required string ModeAutomaticText { get; init; }
+    public required string MinimumSimilar { get; init; }
+    public required string MinimumSimilarHelp { get; init; }
+    public required string FindingSimilar { get; init; } // {0} = done, {1} = total
+    public required string TimelinesFound { get; init; } // {0} = timelines, {1} = photos
+    public required string NoneSimilar { get; init; } // {0} = minimum
+    public required string NoneSimilarAdded { get; init; } // {0} = minimum
     public required string ProjectCount { get; init; }
     public required string LastOpened { get; init; }
     public required string Open { get; init; }
@@ -341,7 +378,14 @@ public sealed class Strings
     public static readonly Strings English = new()
     {
         Culture = CultureInfo.GetCultureInfo("en-US"),
-        Export = "Export to MP4",
+        Export = "Export",
+        ExportVideos = "Video",
+        ExportProjects = "Project files for video editors",
+        ExportPremiere = "Premiere Pro, DaVinci Resolve (XML)",
+        ExportFinalCut = "Final Cut Pro, DaVinci Resolve (FCPXML)",
+        ExportingProject = "Exporting project file",
+        ExportProjectDone = "The project file has been saved. It uses your photos from their present folder. Date text, the progress bar, auto-align and the background are not included.",
+        ExportProjectFailed = "The project file could not be exported.",
         Language = "Language",
         NoMatchTitle = "No images match",
         NoMatchText = "Lower the similarity threshold or widen the date range.",
@@ -386,14 +430,14 @@ public sealed class Strings
         AspectRatios = ["16:9 landscape", "9:16 portrait", "4:3 landscape", "3:4 portrait", "1:1 square", "21:9 ultrawide"],
         Resolution = "Resolution", FrameRate = "Frame rate", FramesPerSecond = "{0} frames per second",
         Quality = "Quality", Qualities = ["Small file", "Normal", "High"],
-        Codec = "Compression", Codecs = ["H.264 (plays everywhere)", "H.265 / HEVC (smaller file)"],
+        Codecs = ["H.264 (plays everywhere)", "H.265 / HEVC (smaller file)"],
         EstimatedSize = "At most about {0} MB",
         StatusCount = "{0} of {1} images · {2}",
         Scanning = "Reading images… {0} of {1}",
         Comparing = "Comparing images… {0} of {1}",
         Unreadable = "Files that could not be read and were skipped: {0}",
         ReferenceFailed = "The reference image could not be read.",
-        VideoFile = "MP4 video", DefaultFileName = "Timelapse",
+        VideoFile = "MP4 video", ProjectFile = "Project file", DefaultFileName = "Timelapse",
         Exporting = "Exporting video", TimeLeft = "About {0} left", Cancel = "Cancel",
         ExportDone = "The video has been saved.",
         ExportSkipped = "Images that could not be read and were skipped: {0}",
@@ -414,6 +458,36 @@ public sealed class Strings
         RecentProjects = "Recent projects",
         ProjectsText = "Open a project to add new photos or change the timelapse.",
         NoProjects = "No projects yet. A new timelapse is saved here automatically.",
+        TimelineNumber = "Timeline {0}",
+        TimelineCount = "{0} timelines",
+        Timeline = "Timeline",
+        NewTimelinePhotos = "New timeline from photos",
+        NewTimelineFolder = "New timeline from folder",
+        RenameTimeline = "Rename timeline",
+        Merge = "Merge",
+        MergeTimelines = "Merge timelines",
+        MergeWith = "Merge with…",
+        MergeHelp = "Select two or more timelines to replace with one. Expand a timeline to review its settings. You can undo the merge.",
+        MergeSettings = "Copy all settings from",
+        MergeName = "Merged timeline name",
+        MergeAlignment = "Auto-align",
+        MergePlayback = "Playback and transitions",
+        ProjectSettings = "Project settings",
+        Timelines = "Timelines",
+        WatchOptions = ["Use app setting", "On", "Off"],
+        DeleteTimeline = "Delete timeline",
+        ModeTitle = "How do you want to choose the photos?",
+        ContinueText = "Continue",
+        ModeManual = "Manual",
+        ModeManualText = "Puts all photos in one timeline. You choose what to keep.",
+        ModeAutomatic = "Automatic",
+        ModeAutomaticText = "Finds photos that look alike and makes a timeline for each set.",
+        MinimumSimilar = "Similar photos needed for a timeline",
+        MinimumSimilarHelp = "Smaller sets are left out.",
+        FindingSimilar = "Looking for similar photos… {0} of {1}",
+        TimelinesFound = "New timelines: {0}. Photos that are in no timeline: {1}.",
+        NoneSimilar = "There is no set of at least {0} photos that look alike, so all photos are in one timeline.",
+        NoneSimilarAdded = "There is no set of at least {0} photos that look alike, so no timeline was added.",
         ProjectCount = "{0} of {1} photos",
         LastOpened = "Last used {0}",
         Open = "Open",
@@ -576,7 +650,7 @@ public sealed class Strings
         Watch = "Add new photos automatically",
         WatchText = "Watches the folders of the open project and adds new photos as soon as they appear.",
         AskExport = "Always ask where to export",
-        AskExportText = "When off, videos go straight to the export folder. Existing videos are never replaced.",
+        AskExportText = "When off, exports go straight to the export folder. Existing files are never replaced.",
         Updates = "Updates",
         Installed = "Installed",
         ViewReleaseNotes = "View release notes",
@@ -628,7 +702,14 @@ public sealed class Strings
     public static readonly Strings Dutch = new()
     {
         Culture = CultureInfo.GetCultureInfo("nl-NL"),
-        Export = "Exporteren naar MP4",
+        Export = "Exporteren",
+        ExportVideos = "Video",
+        ExportProjects = "Projectbestanden voor videobewerking",
+        ExportPremiere = "Premiere Pro, DaVinci Resolve (XML)",
+        ExportFinalCut = "Final Cut Pro, DaVinci Resolve (FCPXML)",
+        ExportingProject = "Projectbestand exporteren",
+        ExportProjectDone = "Het projectbestand is opgeslagen. Het gebruikt je foto's uit hun huidige map. Datumtekst, de voortgangsbalk, automatisch uitlijnen en de achtergrond zitten er niet in.",
+        ExportProjectFailed = "Het projectbestand kan niet worden geëxporteerd.",
         Language = "Taal",
         NoMatchTitle = "Geen passende afbeeldingen",
         NoMatchText = "Verlaag de gelijkenisdrempel of kies een ruimere periode.",
@@ -673,14 +754,14 @@ public sealed class Strings
         AspectRatios = ["16:9 liggend", "9:16 staand", "4:3 liggend", "3:4 staand", "1:1 vierkant", "21:9 ultrabreed"],
         Resolution = "Resolutie", FrameRate = "Beeldsnelheid", FramesPerSecond = "{0} beelden per seconde",
         Quality = "Kwaliteit", Qualities = ["Klein bestand", "Normaal", "Hoog"],
-        Codec = "Compressie", Codecs = ["H.264 (speelt overal af)", "H.265 / HEVC (kleiner bestand)"],
+        Codecs = ["H.264 (speelt overal af)", "H.265 / HEVC (kleiner bestand)"],
         EstimatedSize = "Hooguit ongeveer {0} MB",
         StatusCount = "{0} van {1} afbeeldingen · {2}",
         Scanning = "Afbeeldingen lezen… {0} van {1}",
         Comparing = "Afbeeldingen vergelijken… {0} van {1}",
         Unreadable = "Bestanden die niet konden worden gelezen en zijn overgeslagen: {0}",
         ReferenceFailed = "De referentieafbeelding kan niet worden gelezen.",
-        VideoFile = "MP4-video", DefaultFileName = "Timelapse",
+        VideoFile = "MP4-video", ProjectFile = "Projectbestand", DefaultFileName = "Timelapse",
         Exporting = "Video exporteren", TimeLeft = "Nog ongeveer {0}", Cancel = "Annuleren",
         ExportDone = "De video is opgeslagen.",
         ExportSkipped = "Afbeeldingen die niet konden worden gelezen en zijn overgeslagen: {0}",
@@ -701,6 +782,36 @@ public sealed class Strings
         RecentProjects = "Recente projecten",
         ProjectsText = "Open een project om nieuwe foto's toe te voegen of de timelapse aan te passen.",
         NoProjects = "Nog geen projecten. Een nieuwe timelapse wordt hier automatisch bewaard.",
+        TimelineNumber = "Tijdlijn {0}",
+        TimelineCount = "{0} tijdlijnen",
+        Timeline = "Tijdlijn",
+        NewTimelinePhotos = "Nieuwe tijdlijn met foto's",
+        NewTimelineFolder = "Nieuwe tijdlijn met map",
+        RenameTimeline = "Naam van tijdlijn wijzigen",
+        Merge = "Samenvoegen",
+        MergeTimelines = "Tijdlijnen samenvoegen",
+        MergeWith = "Samenvoegen met…",
+        MergeHelp = "Kies minstens twee tijdlijnen om samen te voegen. Klap een tijdlijn open om de instellingen te bekijken. Je kunt het samenvoegen ongedaan maken.",
+        MergeSettings = "Alle instellingen overnemen van",
+        MergeName = "Naam van de samengevoegde tijdlijn",
+        MergeAlignment = "Automatisch uitlijnen",
+        MergePlayback = "Afspelen en overgangen",
+        ProjectSettings = "Projectinstellingen",
+        Timelines = "Tijdlijnen",
+        WatchOptions = ["Appinstelling gebruiken", "Aan", "Uit"],
+        DeleteTimeline = "Tijdlijn verwijderen",
+        ModeTitle = "Hoe wil je de foto's kiezen?",
+        ContinueText = "Doorgaan",
+        ModeManual = "Handmatig",
+        ModeManualText = "Zet alle foto's in één tijdlijn. Je kiest zelf wat erin blijft.",
+        ModeAutomatic = "Automatisch",
+        ModeAutomaticText = "Zoekt foto's die op elkaar lijken en maakt voor elke groep een tijdlijn.",
+        MinimumSimilar = "Aantal gelijkende foto's voor een tijdlijn",
+        MinimumSimilarHelp = "Kleinere groepen worden weggelaten.",
+        FindingSimilar = "Gelijkende foto's zoeken… {0} van {1}",
+        TimelinesFound = "Nieuwe tijdlijnen: {0}. Foto's die in geen tijdlijn zitten: {1}.",
+        NoneSimilar = "Er is geen groep van minstens {0} foto's die op elkaar lijken. Daarom staan alle foto's in één tijdlijn.",
+        NoneSimilarAdded = "Er is geen groep van minstens {0} foto's die op elkaar lijken. Daarom is er geen tijdlijn toegevoegd.",
         ProjectCount = "{0} van {1} foto's",
         LastOpened = "Laatst gebruikt {0}",
         Open = "Openen",
@@ -862,8 +973,8 @@ public sealed class Strings
         RelinkNothing = "Er ontbreken geen foto's.",
         Watch = "Nieuwe foto's automatisch toevoegen",
         WatchText = "Houdt de mappen van het geopende project in de gaten en voegt nieuwe foto's toe zodra ze verschijnen.",
-        AskExport = "Altijd vragen waar de video moet komen",
-        AskExportText = "Als dit uit staat, gaan video's direct naar de exportmap. Bestaande video's worden nooit vervangen.",
+        AskExport = "Altijd vragen waar de export moet komen",
+        AskExportText = "Als dit uit staat, gaan exports direct naar de exportmap. Bestaande bestanden worden nooit vervangen.",
         Updates = "Updates",
         Installed = "Geïnstalleerd",
         ViewReleaseNotes = "Versieopmerkingen bekijken",

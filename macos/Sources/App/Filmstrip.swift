@@ -83,7 +83,7 @@ struct Filmstrip: NSViewRepresentable {
         func collectionView(_ view: NSCollectionView, itemForRepresentedObjectAt path: IndexPath) -> NSCollectionViewItem {
             let cell = view.makeItem(withIdentifier: FrameCell.id, for: path) as! FrameCell
             let image = items[path.item]
-            cell.show(image, source: model.settings.dateSource, isNew: model.project?.isNew(image) == true)
+            cell.show(image, source: model.settings.dateSource, isNew: model.timeline?.isNew(image) == true)
             return cell
         }
 

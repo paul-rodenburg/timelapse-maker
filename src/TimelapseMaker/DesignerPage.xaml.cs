@@ -28,6 +28,7 @@ public sealed partial class DesignerPage : UserControl, IPage
     private readonly MainWindow _window;
     private readonly PreviewPlayer _player;
     private readonly TimelapseSettings _draft;
+    private readonly ProjectTimeline _timeline;
     private readonly List<Action> _refresh = [];
     private readonly History<string> _history; // The whole style as text.
     private bool _updating;
@@ -43,7 +44,8 @@ public sealed partial class DesignerPage : UserControl, IPage
     {
         (_vm, _window, L) = (vm, window, vm.L);
         Language = L.Culture.Name;
-        _draft = vm.Project!.Settings.Clone();
+        _timeline = vm.Timeline!;
+        _draft = _timeline.Settings.Clone();
         _draft.ShowDate = true;
         _history = new(_draft.ToJson());
         InitializeComponent();
@@ -271,7 +273,7 @@ public sealed partial class DesignerPage : UserControl, IPage
     private void OnDone(object sender, RoutedEventArgs e)
     {
         Look.Repair();
-        _vm.ChangeTogether(() => (_vm.Project!.Settings.Stamp, _vm.Project.Settings.ShowDate) = (Look.Clone(), true));
+        _vm.ChangeTogether(() => (_timeline.Settings.Stamp, _timeline.Settings.ShowDate) = (Look.Clone(), true));
         _vm.CurrentIndex = _player.Index;
         _window.ShowProject();
     }

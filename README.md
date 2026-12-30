@@ -16,6 +16,15 @@ Everything runs on your own computer, and your photos are never changed. Only th
 - **Backup**: save a project with its photos in one `.timelapse` file and restore it on any computer. Include all
   photos, or only the ones in the timelapse to save space; the app shows the size of both. When you moved the
   photos yourself, *Find moved photos* points the project to the new folder.
+- **Several timelines in one project**: choose *Automatic* when you add photos and the app looks for photos that look alike
+  and makes a timeline for each set. You choose how many similar photos a timeline needs. With *Manual* all photos go in one
+  timeline. Each timeline has its own photos and settings, and you can add, rename and delete them.
+- **Merge timelines** by dragging one sidebar timeline onto another. You can also Ctrl-click (⌘-click on Mac)
+  several timelines and right-click to merge, or right-click one and choose *Merge with…*. Click the project name
+  in the sidebar to select timelines from a list, rename the project, change folder watching or adjust the minimum
+  group size for automatic searches. Expand a timeline in the merge dialog to see its settings, then choose one
+  timeline to supply all settings. The result replaces the selected timelines in one undoable step. It combines
+  their folders and reference images and keeps each photo path once. The destination wins conflicting manual choices.
 - **Order**: oldest first or newest first. The date comes from the photo itself (EXIF), otherwise from the file name, otherwise from the file.
 - **Similar images only**: add one or more reference images and set a similarity threshold. Each thumbnail shows its score.
   Photos that were left out are listed too, so you can still put them in by hand.
@@ -31,7 +40,10 @@ Everything runs on your own computer, and your photos are never changed. Only th
   width, margin and colors, whether it follows the video or the dates, and whether to show the first and last date.
 - **Full screen** playback: F11 or double-click. Space plays and pauses, the arrow keys step, Esc exits.
 - **MP4 export**: 720p to 4K, six aspect ratios, 24 to 60 frames per second, three quality levels, H.264 or H.265.
-  Choose the place each time, or let videos go straight to one folder.
+  Choose the place each time, or let exports go straight to one folder.
+- **Project files for video editors**: XML for Premiere Pro and DaVinci Resolve, and FCPXML for Final Cut Pro and DaVinci
+  Resolve. They contain the order, timing, crossfades and frame size, and use your original photos from their folder. Date
+  text, the progress bar, auto-align and the background are not included.
 - **Updates**: installed and portable versions update themselves from GitHub, show the release notes and can go back to an
   earlier version.
 

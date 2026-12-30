@@ -116,13 +116,29 @@ func saveDng(_ dir: TestFolder, _ name: String, _ w: Int = 960, _ h: Int = 640, 
     return dir.file(name)
 }
 
+/// Most checks are about a project with one timeline.
+extension Project {
+    var images: [ImageItem] { get { current.images } set { current.images = newValue } }
+    var references: [ImageItem] { get { current.references } set { current.references = newValue } }
+    var settings: TimelapseSettings { get { current.settings } set { current.settings = newValue } }
+    var batch: Int { current.batch }
+    var lockedCount: Int { current.lockedCount }
+    func sequence() -> [ImageItem] { current.sequence() }
+    func rejected() -> [ImageItem] { current.rejected() }
+    func isNew(_ i: ImageItem) -> Bool { current.isNew(i) }
+    func lock() { current.lock() }
+    @MainActor func unlock() async { await current.unlock() }
+    @MainActor func add(_ sources: [PhotoSource]) async throws -> AddResult { try await current.add(sources) }
+    @MainActor func checkForNew(token: Token = Token()) async throws -> AddResult { try await checkForNew(settings: .init(), token: token) }
+}
+
 @main @MainActor
 enum Checks {
     static func main() async {
         let all: [(String, () async throws -> Void)] = [
             ("Dates", dates), ("Sequence", sequence), ("Timeline", timeline), ("Settings", settings), ("Texts", texts), ("Images", images), ("Similarity", similarity),
             ("Location", location), ("DNG", dng), ("DNG and JPEG", pairs), ("Project", project), ("Windows files", windowsFiles), ("Backup", backup), ("Small backup", smallBackup), ("Duplicate", duplicate), ("Undo", undo), ("Undo in projects", undoProject), ("Undo and new photos", undoFound), ("Hostile backups", hostile),
-            ("Relink", relink), ("Align", align), ("Drawing", drawing), ("Stamp", stamp), ("Progress bar", progressBar), ("Export", export), ("Export failures", exportFailures)
+            ("Relink", relink), ("Grouping", grouping), ("Timelines", timelines), ("Merge", merge), ("Automatic timelines", automatic), ("Undo with timelines", undoTimelines), ("Backup with timelines", backupTimelines), ("Align", align), ("Drawing", drawing), ("Stamp", stamp), ("Progress bar", progressBar), ("Export", export), ("Export failures", exportFailures), ("Editor projects", editorProjects)
         ]
         let only = CommandLine.arguments.dropFirst()
         for (name, run) in all where only.isEmpty || only.contains(name) {
@@ -252,6 +268,17 @@ enum Checks {
             L.dutch = dutch
             func labels<T: Choice>(_: T.Type, _ l: [String]) { check(Set(l).count == T.allCases.count, "\(T.self) \(l)") }
             labels(SortOrder.self, L.orders); labels(DateSource.self, L.dateSources); labels(Thinning.self, L.thinnings); labels(MatchMode.self, L.matchModes)
+            var preview = TimelapseSettings()
+            preview.order = .newestFirst
+            preview.secondsPerImage = 0.05
+            preview.alignZoom = 125
+            preview.stamp.template = "Garden {day}"
+            let rows = settingsPreview(preview).flatMap(\.rows)
+            same(rows.count, TimelapseSettings.fields.count + StampStyle.fields.count - 1)
+            check(rows.contains { $0 == (L.order, L.orders[1]) })
+            check(rows.contains { $0 == (L.secondsPerImage, dutch ? "0,05" : "0.05") })
+            check(rows.contains { $0.1 == "125%" } && rows.contains { $0.1 == "Garden {day}" })
+            check(rows.allSatisfy { !$0.0.isEmpty && !$0.1.isEmpty && !$0.0.contains("{0}") })
             labels(Transition.self, L.transitions); labels(FitMode.self, L.fits); labels(BackgroundColor.self, L.backgrounds); labels(AppTheme.self, L.themes)
             labels(AspectRatio.self, L.aspectRatios); labels(VideoQuality.self, L.qualities); labels(VideoCodec.self, L.codecs)
         }
@@ -706,7 +733,7 @@ enum Checks {
         h.record(ProjectState(p))
         view(one, "c.png", true, 2, 3); two.folder("deep"); view(two, "deep/d.png", true, 3, 4)
         let found = try await p.checkForNew()
-        h.rewrite { $0.with(found.added, batch: p.batch) }
+        h.rewrite { $0.with(found.placed) }
         h.refresh(ProjectState(p))
         same(names(p), "a b c d")
         _ = h.undo(ProjectState(p))!.restore(p)
@@ -752,6 +779,346 @@ enum Checks {
             try damaged.write(to: dir.url("bad.timelapse"))
             _ = try? ProjectBackup.restore(dir.url("bad.timelapse"), into: dir.url("target"))
         }
+    }
+
+    // Four places that a timelapse could be about; light, shift and an extra spot make photos of one place differ.
+    static func place(_ dir: TestFolder, _ name: String, _ which: Int, _ n: Int, _ d: Int) {
+        let light = [1, 0.6, 0.85, 0.7, 1.1][n % 5], shift = n % 4 * 3, spot = (n * 53 % 280, n * 31 % 200)
+        dir.save(name, 320, 240, taken: day(2024, 1, d)) { x, y in
+            if abs(x - spot.0) < 14 && abs(y - spot.1) < 14 { return (200, 60, 60) }
+            var c: RGB
+            switch which {
+            case 0: return scene(light, shift)(x, y)
+            case 1: c = x + shift + y < 230 ? (200, 170, 60) : x + shift - y > 120 ? (90, 40, 110) : (40, 90, 50)
+            case 2: c = (x + shift - 160) * (x + shift - 160) + (y - 120) * (y - 120) < 7000 ? (210, 220, 220) : (40, 50, 60)
+            default: c = x + shift < 90 || abs(x + shift - 235) < 25 ? (60, 160, 200) : (20, 40, 70)
+            }
+            c = (min(255, Int(Double(c.r) * light)), min(255, Int(Double(c.g) * light)), min(255, Int(Double(c.b) * light)))
+            return c
+        }
+    }
+    /// The photos of each place, as "place: count".
+    static func places(_ sets: [[ImageItem]]) -> [String] { sets.map { s in Dictionary(grouping: s) { $0.name.prefix(1) }.map { "\($0.key): \($0.value.count)" }.sorted().joined(separator: ", ") } }
+    static func folder(_ dir: TestFolder) -> PhotoSource { PhotoSource(path: dir.path, isFolder: true, includeSubfolders: false) }
+
+    static func grouping() throws {
+        let dir = TestFolder()
+        var items: [ImageItem] = []
+        for (which, count) in [(0, 9), (1, 6), (2, 4), (3, 2)] { for n in 0..<count { place(dir, "\(which)-\(n).jpg", which, n, 1 + n); items.append(item(dir.file("\(which)-\(n).jpg"))) } }
+        items.append(item(dir.file("gone.jpg"))) // Has no fingerprint.
+        for (i, f) in zip(items, try SimilarityScorer.features(items.map(\.path), progress: nil, token: Token())) { i.features = f }
+        func find(_ minimum: Int, _ threshold: Double = 0.6, _ list: [ImageItem]? = nil) throws -> [Grouping.Group] { try Grouping.find(list ?? items, minimum: minimum, threshold: threshold, mode: .balanced, useLocation: true) }
+        same(places(try find(2).map(\.images)), ["0: 9", "1: 6", "2: 4", "3: 2"])
+        same(places(try find(4).map(\.images)), ["0: 9", "1: 6", "2: 4"])
+        same(places(try find(5).map(\.images)), ["0: 9", "1: 6"])
+        same(try find(10).count, 0)
+        same(try find(2, 0.6, []).count, 0)
+        same(try find(2, 0.6, [items[0]]).count, 0)
+        same(places(try find(2, 0.6, items.reversed()).map(\.images)), ["0: 9", "1: 6", "2: 4", "3: 2"])
+        for group in try find(2) {
+            check(!group.references.isEmpty && Set(group.references).isSubset(of: group.images))
+            SimilarityScorer.score(group.images, group.references, .balanced, useLocation: true)
+            check(group.images.allSatisfy { $0.similarity! >= 0.6 })
+        }
+        // More photos than fit in one row of bits, of which many are the same.
+        let many = (0..<200).map { n in let i = item("\(n)"); i.features = items[n % 21].features; return i }
+        same(try find(2, 0.6, many).map(\.images.count).reduce(0, +), 200)
+        same(try find(2, 0.6, many).count, 4)
+        let token = Token()
+        token.cancel()
+        do { _ = try Grouping.find(items, minimum: 2, threshold: 0.6, mode: .balanced, useLocation: true, token: token); check(false) } catch is CancellationError {}
+    }
+
+    /// Several timelines are saved, and files with one timeline stay as they were.
+    static func timelines() async throws {
+        let (p, dir) = try await start(), other = TestFolder(), store = ProjectStore(root: TestFolder().url("Projects"))
+        func keys(_ data: Data) throws -> Set<String> { Set((try JSONSerialization.jsonObject(with: data) as! [String: Any]).keys) }
+        same(try keys(Json.data(p)), ["Id", "Name", "Created", "Modified", "Batch", "Sources", "Images", "References", "Settings"])
+        same(p.title(p.current), "Timeline 1")
+
+        let first = p.current
+        p.addTimeline(ProjectTimeline())
+        same(p.timelines.map(p.title), ["Timeline 1", "Timeline 2"])
+        view(other, "d.png", false, 0, 4)
+        _ = try await p.add([folder(other)])
+        p.settings.secondsPerImage = 3
+        try store.save(p)
+        same([store.list().projects[0].timelines, store.list().projects[0].selected, store.list().projects[0].total], [2, 3, 4])
+        same(store.list().projects[0].cover, other.file("d.png"))
+        let loaded = try store.load(p.id)
+        same(loaded.timelines.map { $0.sequence().map(\.name).sorted() }, [["a.png", "b.png"], ["d.png"]])
+        check(loaded.current == loaded.timelines[1] && loaded.settings.secondsPerImage == 3 && loaded.timelines[0].settings.secondsPerImage == 0.5)
+        check(loaded.timelines[0].images.allSatisfy { $0.features != nil && $0.locked })
+        same(loaded.sources.count, 2)
+        // Each folder belongs to its own timeline.
+        view(dir, "c.png", true, 1, 6); view(other, "e.png", false, 1, 7)
+        same(try await loaded.checkForNew().added.map(\.name).sorted(), ["c.png", "e.png"])
+        same(loaded.timelines.map(\.images.count), [4, 2])
+
+        // An older version of the app knows the first timeline only, at the place where it always was.
+        let object = try JSONSerialization.jsonObject(with: Json.data(p)) as! [String: Any]
+        same((object["Images"] as! [Any]).count, 3)
+        same((object["Name"] as! String), "Test")
+
+        p.remove(p.current)
+        check(p.timelines == [first] && p.current == first)
+        p.remove(first)
+        same(p.timelines.count, 1) // The last one stays.
+        let empty = Project()
+        empty.addTimeline(ProjectTimeline())
+        same(empty.timelines.map(\.name), ["Timeline 1"]) // Takes the place of the empty one.
+
+        let copy = try store.load(store.duplicate(p.id, name: "Copy"))
+        check(copy.id != p.id && copy.timelines.count == 2 && copy.current == copy.timelines[1])
+        for damaged in [#""OtherTimelines":[{"Name":"x"}]"#, #""OtherTimelines":[null]"#, #""AutomaticSearch":{"Minimum":3}"#] {
+            let text = String(decoding: try Json.data(first), as: UTF8.self).replacingOccurrences(of: "\"Name\" : \"\"", with: #""Name":"x","Id":"0f8fad5b-d9cb-469f-a165-70867728950e",\#(damaged)"#)
+            check((try? JSONDecoder().decode(Project.self, from: Data(text.utf8))) == nil, damaged)
+        }
+    }
+
+    /// Two places with enough photos, one with too few.
+    static func automaticProject() async throws -> (Project, TestFolder) {
+        let dir = TestFolder(), p = Project(name: "Auto")
+        for (which, count) in [(0, 5), (1, 4), (2, 2)] { for n in 0..<count { place(dir, "\(which)-\(n).jpg", which, n, 1 + n) } }
+        let result = try await p.find([folder(dir)], minimum: 3, settings: .init())
+        same([result.added.count, result.timelines.count], [11, 2])
+        return (p, dir)
+    }
+
+    static func merge() async throws {
+        let p = Project(name: "Garden"), a = p.current, b = ProjectTimeline(name: "Spring"), c = ProjectTimeline(name: "Summer")
+        let other = ProjectTimeline(name: "Other")
+        p.timelines = [a, other, b, c]
+        a.images = [item("/a.jpg"), item("/same.jpg"), item("/b.dng")]
+        a.images[1].manual = .include
+        a.images[0].alignChecked = true
+        a.images[0].pose = AlignPose(re: 1, im: 0, x: 1, y: 1)
+        b.images = [item("/b.jpg"), item("/same.jpg")]
+        b.images[1].manual = .exclude
+        c.images = [item("/c.jpg", day(2024, 1, 1))]
+        a.sources = [PhotoSource(path: "/photos", isFolder: true, includeSubfolders: true)]
+        b.sources = [PhotoSource(path: "/photos", isFolder: true, includeSubfolders: false)]
+        a.settings.order = .newestFirst
+        a.settings.secondsPerImage = 2
+        a.settings.stamp.template = "Garden"
+        b.settings.showProgress = true
+        c.settings.autoAlign = true
+        c.settings.alignZoom = 124
+        c.settings.fitMode = .fill
+        c.settings.codec = .hevc
+        c.settings.matchMode = .colors
+
+        var plan = TimelineMerge(p, into: b)
+        plan.select(b, false)
+        check(!plan.apply(to: p))
+        plan.select(a, true)
+        plan.copySettings(from: a)
+        plan.select(a, false)
+        check(plan.settingsSource == b)
+        plan.select(a, true)
+        plan.select(c, true)
+        plan.copySettings(from: a)
+        plan.copySettings(from: other) // Not selected.
+        plan.name = "  Seasons "
+        var history = History(ProjectState(p))
+        check(plan.apply(to: p))
+        history.record(ProjectState(p))
+        let merged = p.current
+        same(p.timelines, [other, merged])
+        same(merged.name, "Seasons")
+        same(merged.sources, a.sources)
+        same(merged.images.count, 4)
+        same(merged.sequence().map(\.name), ["c.jpg", "b.jpg", "a.jpg"])
+        check(merged.images.allSatisfy { !$0.alignChecked && $0.pose == nil && !merged.isNew($0) })
+        same(merged.settings, a.settings)
+        check(!plan.apply(to: p)) // Stale inputs.
+        _ = history.undo(ProjectState(p))!.restore(p)
+        same(p.timelines, [a, other, b, c])
+        check(a.images[0].pose != nil && a.images[1].manual == .include)
+        _ = history.redo(ProjectState(p))!.restore(p)
+        same(p.timelines, [other, merged])
+        same(p.current, merged)
+
+        let (automatic, dir) = try await automaticProject()
+        let input = automatic.timelines
+        let references = input.flatMap(\.references)
+        let manual = ProjectTimeline(name: "Manual")
+        manual.images = [item("/unfiltered.jpg")]
+        automatic.addTimeline(manual)
+        let before = ProjectState(automatic)
+        automatic.watchFolders = false
+        let changed = ProjectState(automatic)
+        _ = before.restore(automatic)
+        same(automatic.watchFolders, nil)
+        _ = changed.restore(automatic)
+        let combine = TimelineMerge(automatic, into: manual, including: input)
+        check(combine.apply(to: automatic))
+        same(automatic.current.references.count, references.count)
+        check(automatic.current.found)
+        same(automatic.sequence().count, 10)
+        same(automatic.automatic?.rest.images.count, 2)
+        let data = TestFolder(), store = ProjectStore(root: data.url("Projects"))
+        try store.save(automatic)
+        let loaded = try store.load(automatic.id)
+        same(loaded.watchFolders, false)
+        same(loaded.timelines.count, 1)
+        same(loaded.sequence().count, 10)
+        place(dir, "0-9.jpg", 0, 9, 9)
+        place(dir, "1-9.jpg", 1, 9, 9)
+        same(try await loaded.checkForNew().added.count, 2)
+        same(loaded.sequence().count, 12)
+        same(loaded.timelines.count, 1)
+    }
+
+    static func automatic() async throws {
+        var (p, dir) = try await automaticProject()
+        same(places(p.timelines.map(\.images)), ["0: 5", "1: 4"])
+        same(places(p.timelines.map { $0.sequence() }), ["0: 5", "1: 4"])
+        same(places([p.automatic!.rest.images]), ["2: 2"])
+        same(p.timelines.map(p.title), ["Timeline 1", "Timeline 2"])
+        check(p.current == p.timelines[0] && p.timelines.allSatisfy { $0.found && $0.sources.isEmpty })
+        same(p.timelines[0].sequence().map(\.name), (0..<5).map { "0-\($0).jpg" }) // In the order of time.
+        same(try await p.compare(), 0) // Nothing has to be analyzed again.
+        same(try await p.checkForNew().added.count, 0)
+
+        // It all comes back.
+        let store = ProjectStore(root: TestFolder().url("Projects"))
+        try store.save(p)
+        same([store.list().projects[0].selected, store.list().projects[0].total, store.list().projects[0].timelines], [9, 11, 2])
+        p = try store.load(p.id)
+        same(p.automatic?.minimum, 3)
+        check(p.items.allSatisfy { $0.features != nil })
+
+        // New photos join the timeline they look like, or make a new one with those that were left.
+        place(dir, "0-9.jpg", 0, 9, 9); place(dir, "2-9.jpg", 2, 9, 9); place(dir, "3-0.jpg", 3, 0, 9)
+        let result = try await p.checkForNew()
+        same([result.added.count, result.timelines.count], [3, 1])
+        same(places(p.timelines.map { $0.sequence() }), ["0: 6", "1: 4", "2: 3"])
+        same(p.timelines[2].name, "Timeline 3")
+        same(p.timelines[0].images.filter(p.timelines[0].isNew).map(\.name), ["0-9.jpg"])
+        same(places([p.automatic!.rest.images]), ["3: 1"])
+
+        // A deleted timeline does not come back.
+        p.remove(p.timelines[1])
+        place(dir, "1-8.jpg", 1, 8, 9)
+        same(try await p.checkForNew().timelines.count, 0)
+        same(places(p.timelines.map(\.images)), ["0: 6", "2: 3"])
+        same(p.automatic!.rest.images.count, 6)
+
+        // An earlier search that was cancelled continues.
+        (p, dir) = try await automaticProject()
+        for n in 0..<3 { place(dir, "3-\(n).jpg", 3, n, 20) }
+        let token = Token()
+        do { _ = try await p.find([folder(dir)], minimum: 3, settings: .init(), looking: token.cancel, token: token); check(false) } catch is CancellationError {}
+        same(p.timelines.count, 2)
+        try store.save(p)
+        p = try store.load(p.id)
+        same(places(try await p.checkForNew().timelines.map(\.images)), ["3: 3"])
+
+        // A smaller minimum finds more.
+        let more = try await p.find([folder(dir)], minimum: 2, settings: .init())
+        same([more.added.count, more.timelines.count], [0, 1])
+
+        // Next to a timeline that the user made, which stays.
+        let (manual, own) = try await start()
+        _ = try await manual.find([folder(dir)], minimum: 5, settings: .init())
+        same(manual.timelines.map(\.found), [false, true])
+        check(manual.current == manual.timelines[0])
+        view(own, "z.png", true, 1, 9)
+        same(try await manual.checkForNew().placed.filter { !$0.images.isEmpty }.map(\.timeline), [manual.timelines[0]])
+
+        // Without any set, everything goes in one timeline.
+        let none = Project()
+        _ = try await none.find([folder(dir)], minimum: 50, settings: .init())
+        none.stopSearching()
+        check(none.automatic == nil && none.timelines.count == 1 && !none.current.found)
+        same([none.current.sequence().count, none.sources.count], [14, 1])
+        let kept = manual.timelines.count
+        manual.stopSearching()
+        same(manual.timelines.count, kept)
+    }
+
+    static func undoTimelines() async throws {
+        let (p, dir) = try await automaticProject(), first = p.timelines[0], second = p.timelines[1]
+        var h = History(ProjectState(p))
+        func step() { h.record(ProjectState(p, previous: h.current)) }
+        p.current = second
+        step()
+        check(!h.canUndo) // Looking at another timeline is not a change.
+        second.settings.secondsPerImage = 4; step()
+        p.current = first
+        first.images[0].manual = .exclude; step()
+        p.remove(second); step()
+        same([p.timelines.count, p.automatic!.rest.images.count], [1, 6])
+        p.addTimeline(ProjectTimeline()); step()
+
+        func back() { _ = h.undo(ProjectState(p))!.restore(p) }
+        back()
+        check(p.timelines == [first] && p.current == first)
+        back()
+        check(p.timelines == [first, second] && p.current == second && second.sequence().count == 4 && p.automatic!.rest.images.count == 2)
+        p.current = second
+        back()
+        check(p.current == first && first.sequence().count == 5) // Shows what changed.
+        // Photos the app finds stay when going back.
+        place(dir, "1-9.jpg", 1, 9, 9)
+        let found = try await p.checkForNew()
+        h.rewrite { $0.with(found.placed) }
+        h.refresh(ProjectState(p))
+        back()
+        check(p.current == second && second.settings.secondsPerImage == 0.5 && second.images.count == 5 && !h.canUndo)
+        while let next = h.redo(ProjectState(p)) { _ = next.restore(p) }
+        same([p.timelines.count, p.automatic!.rest.images.count], [2, 6]) // Its timeline is gone again, so the next search finds that photo anew.
+
+        let (m, _) = try await start()
+        h = History(ProjectState(m))
+        let one = m.current
+        _ = try await m.find([folder(dir)], minimum: 3, settings: .init())
+        h.record(ProjectState(m))
+        same(m.timelines.count, 3)
+        _ = h.undo(ProjectState(m))!.restore(m)
+        check(m.timelines == [one] && m.automatic == nil)
+        _ = h.redo(ProjectState(m))!.restore(m)
+        check(m.timelines.count == 3 && m.automatic != nil)
+    }
+
+    static func backupTimelines() async throws {
+        let (p, dir) = try await automaticProject()
+        p.addTimeline(ProjectTimeline())
+        p.current.name = "Mine: 1"
+        let extra = TestFolder()
+        view(extra, "own.png", true, 0, 1); view(extra, "References.png", true, 5, 2)
+        _ = try await p.add([folder(extra), PhotoSource(path: dir.file("0-0.jpg"), isFolder: false, includeSubfolders: false)])
+        p.timelines[0].images.first { $0.name == "0-1.jpg" }!.manual = .exclude
+
+        let (all, selected) = try await ProjectBackup.measure(p)
+        same([all.photos, selected.photos], [13, 10])
+        let file = dir.url("x.timelapse"), target = TestFolder()
+        same(try await ProjectBackup.save(p, to: file).photos, 13)
+        let r = try ProjectBackup.restore(file, into: URL(fileURLWithPath: target.path))
+        same(r.timelines.map(\.images.count), [5, 4, 3])
+        same(r.timelines.map(\.name), ["Timeline 1", "Timeline 2", "Mine: 1"])
+        check(r.current == r.timelines[2] && r.items.allSatisfy { FileManager.default.fileExists(atPath: $0.path) })
+        check(r.items.contains { $0.path == target.file("Auto/Mine_ 1/own.png") } && r.items.contains { $0.path == target.file("Auto/0-0.jpg") })
+        same([r.automatic!.minimum, r.automatic!.rest.images.count], [3, 2])
+        same(try await r.checkForNew().added.count, 0) // Every folder holds only photos of its own timeline.
+        place(target, "Auto/0-7.jpg", 0, 7, 9); view(target, "Auto/Mine_ 1/new.png", true, 2, 9)
+        _ = try await r.compare() // The backup has no fingerprints.
+        let new = try await r.checkForNew()
+        same(new.placed.filter { !$0.images.isEmpty }.map { r.title($0.timeline) }.sorted(), ["Mine: 1", "Timeline 1"])
+
+        try await _ = ProjectBackup.save(p, to: file, onlySelected: true)
+        let small = try ProjectBackup.restore(file, into: URL(fileURLWithPath: target.path))
+        same(small.timelines.map(\.images.count), [4, 4, 3])
+        same(small.automatic!.rest.images.count, 0)
+
+        // Moved photos are found for all timelines.
+        try FileManager.default.moveItem(atPath: target.file("Auto"), toPath: target.file("Moved"))
+        await r.refreshMissing()
+        same(r.missingCount, 15)
+        check(try await r.relink(target.file("Moved")) > 0)
+        same(r.missingCount, 0)
+        same(try await r.checkForNew().added.count, 0)
     }
 
     static func relink() async throws {
@@ -892,6 +1259,48 @@ enum Checks {
             let look = style.applying(preset)
             check(look.template == style.template && look.x == style.x && look.size == style.size)
         }
+    }
+
+    static func editorProjects() async throws {
+        var s = TimelapseSettings()
+        (s.secondsPerImage, s.endHoldSeconds, s.transition, s.transitionSeconds, s.frameRate) = (1, 1, .crossfade, 0.2, .fps30)
+        let photos: [EditorProject.Photo?] = [.init(path: "/a & b/één#1.jpg", width: 4000, height: 3000), nil, .init(path: "/c.jpg", width: 3000, height: 4000), .init(path: "/d.jpg", width: 1920, height: 1080)]
+        let timeline = Timeline(count: 4, s), clips = EditorProject.clips(photos, timeline, s)
+        same(clips, [.init(photo: 0, start: 0, end: 57, transition: 6), .init(photo: 2, start: 57, end: 87, transition: 6), .init(photo: 3, start: 87, end: 150, transition: 0)])
+
+        // Every frame shows the same photo as the video, also when photos take one and a half frame.
+        (s.secondsPerImage, s.transition) = (0.05, .none)
+        let short = Timeline(count: 100, s), all = [EditorProject.Photo?](repeating: photos[0], count: 100), some = EditorProject.clips(all, short, s)
+        check(some.count == 100 && some.first!.start == 0 && some.last!.end == short.frameCount(30))
+        check(some.allSatisfy { c in (c.start..<c.end).allSatisfy { short.at(Double($0) / 30).index == c.photo } })
+        check(zip(some, some.dropFirst()).allSatisfy { $0.end == $1.start })
+        // Transitions longer than the photos still leave every clip its place.
+        (s.secondsPerImage, s.transition, s.transitionSeconds) = (0.5, .crossfade, 5)
+        let long = EditorProject.clips(Array(all.prefix(6)), Timeline(count: 6, s), s)
+        check(long.allSatisfy { $0.end - $0.start > 0 } && zip(long, long.dropFirst()).allSatisfy { ($0.transition + $1.transition) / 2 <= $1.end - $1.start })
+
+        (s.secondsPerImage, s.transitionSeconds) = (1, 0.2)
+        let premiere = try XMLDocument(xmlString: EditorProject.text(.premiere, name: "A < \"B\"", photos, timeline, s))
+        func texts(_ x: XMLDocument, _ path: String) throws -> [String] { try x.nodes(forXPath: path).map { $0.stringValue ?? "" } }
+        same(try texts(premiere, "/xmeml/sequence/name"), ["A < \"B\""])
+        same(try texts(premiere, "//clipitem/start"), ["0", "-1", "-1"])
+        same(try texts(premiere, "//clipitem/end"), ["-1", "-1", "150"])
+        same(try texts(premiere, "//clipitem/out"), ["60", "36", "66"])
+        same(try texts(premiere, "//transitionitem/start"), ["54", "84"])
+        same(try texts(premiere, "//clipitem/filter//value"), ["36.0000", "27.0000", "100.0000"])
+        same(try texts(premiere, "//pathurl").first, "file://localhost/a%20%26%20b/%C3%A9%C3%A9n%231.jpg")
+        let final = try XMLDocument(xmlString: EditorProject.text(.finalCut, name: "A", photos, timeline, s))
+        same(try texts(final, "//spine/video/@offset"), ["0/30s", "57/30s", "87/30s"])
+        same(try texts(final, "//spine/video/@duration"), ["57/30s", "30/30s", "63/30s"])
+        same(try texts(final, "//transition/@offset"), ["54/30s", "84/30s"])
+        same(try texts(final, "//asset/@id"), try texts(final, "//video/@ref"))
+
+        // Real files: a turned photo has its upright size, and one that is gone is left out.
+        let dir = TestFolder(), out = dir.url("x.xml")
+        dir.save("turned.jpg", 64, 48, taken: day(2024, 1, 1), orientation: 6) { _, _ in (200, 0, 0) }
+        let images = [ImageScanner.read(dir.file("turned.jpg"))!, ImageItem(path: dir.file("gone.jpg"), dateTaken: day(2024, 1, 2))]
+        same(try EditorProject.export(ExportJob(images, s, locale: english), .premiere, to: out), 1)
+        same(try texts(XMLDocument(contentsOf: out), "//file//width | //file//height"), ["48", "64"])
     }
 
     static func progressBar() {

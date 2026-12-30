@@ -56,7 +56,7 @@ internal static class BackupActions
         }
         RadioButton everything = Option(L.BackupAll, all), some = Option(L.BackupSelected, selected);
         everything.IsChecked = true;
-        some.IsEnabled = project.Sequence().Count > 0;
+        some.IsEnabled = project.Timelines.Exists(t => t.Sequence().Count > 0);
         var dialog = new ContentDialog
         {
             XamlRoot = page.XamlRoot,
@@ -101,7 +101,7 @@ internal static class BackupActions
         if (await Pickers.FolderAsync(window.AppWindow.Id) is not { } folder) return default;
         try
         {
-            var project = await RunAsync(page, L, L.Restoring, (progress, ct) => ProjectBackup.RestoreAsync(file.Path, folder, progress, ct));
+            var project = await RunAsync(page, L, L.Restoring, (progress, ct) => ProjectBackup.RestoreAsync(file.Path, folder, progress, ct, L));
             if (project is null) return default;
             project.Name = vm.UniqueName(string.IsNullOrWhiteSpace(project.Name) ? L.DefaultFileName : project.Name);
             await Task.Run(() => vm.Store.Save(project));

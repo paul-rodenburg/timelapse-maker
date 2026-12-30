@@ -1,5 +1,12 @@
 import SwiftUI
 
+private struct TimelineBounds: PreferenceKey {
+    static var defaultValue: [ProjectTimeline: CGRect] { [:] }
+    static func reduce(value: inout [ProjectTimeline: CGRect], nextValue: () -> [ProjectTimeline: CGRect]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, latest in latest })
+    }
+}
+
 extension View {
     @ViewBuilder func floatingControls() -> some View {
         if #available(macOS 26, *) { glassEffect(.regular, in: .rect(cornerRadius: 22)) }
@@ -26,7 +33,11 @@ private struct Workspace: View {
     @State private var visibility = NavigationSplitViewVisibility.all
     @State private var showProjects = true
     @State private var name = ""
+    @State private var multiple = Set<ProjectTimeline>()
+    @State private var bounds: [ProjectTimeline: CGRect] = [:]
+    @GestureState private var dropTarget: ProjectTimeline?
 
+    private enum Row: Hashable { case page(Model.Page), timeline(ProjectTimeline) }
     private var onProject: Bool { if case .project = model.page { model.project != nil } else { false } }
 
     var body: some View {
@@ -39,6 +50,7 @@ private struct Workspace: View {
                     switch model.page {
                     case .new: WelcomePage(model: model, dropping: dropping)
                     case .projects: ProjectsPage(model: model)
+                    case .overview: if let project = model.project { ProjectOverview(model: model, project: project).id(project.id) }
                     case .project: if model.project != nil { ProjectPage(model: model) }
                     case .designer: DesignerPage(model: model)
                     }
@@ -63,12 +75,24 @@ private struct Workspace: View {
         }
         // Quitting closes the sheet first, which must not make the app forget the work it still has to stop.
         .sheet(item: Binding(get: { model.job }, set: { _ in })) { JobSheet(job: $0) }
+        .onChange(of: model.page) { multiple.removeAll() }
+        .onChange(of: model.project?.timelines) { multiple.removeAll() }
+        .sheet(item: $model.merging) { plan in
+            if let project = model.project { MergeSheet(model: model, project: project, plan: plan) }
+        }
+        .sheet(item: $model.choosing) { ModeSheet(model: model, new: $0) }
+        .alert(L.renameTimeline, isPresented: presents($model.renamingTimeline), presenting: model.renamingTimeline) { item in
+            TextField(L.timeline, text: $name)
+            Button(L.save) { model.rename(item, to: name) }
+            Button(L.cancel, role: .cancel) {}
+        }
+        .onChange(of: model.renamingTimeline) { if let item = model.renamingTimeline { name = model.project?.title(item) ?? "" } }
         .alert(L.rename, isPresented: presents($model.renaming), presenting: model.renaming) { item in
             TextField(L.projectName, text: $name)
             Button(L.save) { model.rename(item, to: name) }
             Button(L.cancel, role: .cancel) {}
         }
-        .onChange(of: model.renaming) { name = model.renaming?.name ?? "" }
+        .onChange(of: model.renaming) { if let item = model.renaming { name = item.name } }
         .alert(L.format(L.deleteTitle, model.deleting?.name ?? ""), isPresented: presents($model.deleting), presenting: model.deleting) { item in
             Button(L.delete, role: .destructive) { model.delete(item) }
             Button(L.cancel, role: .cancel) {}
@@ -81,34 +105,65 @@ private struct Workspace: View {
         switch model.page {
         case .new: L.navNew
         case .projects: L.navProjects
-        case .project: model.project?.name ?? AppData.name
+        case .project, .overview: model.project?.name ?? AppData.name
         case .designer: L.designerTitle
         }
     }
 
     private var subtitle: String {
-        guard onProject, let project = model.project, !project.images.isEmpty else { return model.page == .designer ? model.project?.name ?? "" : "" }
-        return L.format(L.statusCount, L.number(model.sequence.count), L.number(project.images.count), clock(model.player.duration))
+        if case .overview = model.page { return L.timelines }
+        let timeline = model.hasTimelines ? model.timeline.flatMap { model.project?.title($0) } : nil
+        if model.page == .designer { return [model.project?.name, timeline].compactMap { $0 }.joined(separator: " · ") }
+        guard onProject, let images = model.timeline?.images, !images.isEmpty else { return timeline ?? "" }
+        let status = L.format(L.statusCount, L.number(model.sequence.count), L.number(images.count), clock(model.player.duration))
+        return timeline.map { "\($0) · \(status)" } ?? status
+    }
+
+    private var selection: Set<Row> {
+        if multiple.count > 1 { return Set(multiple.map(Row.timeline)) }
+        if let current = model.timeline, onProject || model.page == .designer { return [.timeline(current)] }
+        return [.page(model.page)]
+    }
+
+    private func select(_ rows: Set<Row>) {
+        let timelines = Set(rows.compactMap { row -> ProjectTimeline? in
+            if case .timeline(let t) = row { return t }
+            return nil
+        })
+        if timelines.count > 1 { multiple = timelines; return }
+        multiple.removeAll()
+        if let timeline = timelines.first { model.show(timeline) }
+        else if case .page(let page) = rows.first {
+            if case .overview(let id) = page { model.openProject(id, overview: true) }
+            else { model.page = page }
+        }
     }
 
     private var sidebar: some View {
-        List(selection: Binding<Model.Page?>(get: { model.page == .designer ? model.project.map { .project($0.id) } : model.page }, set: { page in
-            guard let page else { return }
-            if case let .project(id) = page { model.openProject(id) } else { model.page = page }
-        })) {
-            Label(L.navNew, systemImage: "plus.circle").tag(Model.Page.new)
-            Label(L.navProjects, systemImage: "square.stack").badge(model.projects.count).tag(Model.Page.projects)
+        List(selection: Binding(get: { selection }, set: select)) {
+            Label(L.navNew, systemImage: "plus.circle").tag(Row.page(.new))
+            Label(L.navProjects, systemImage: "square.stack").badge(model.projects.count).tag(Row.page(.projects))
             if !recent.isEmpty {
                 Section(isExpanded: $showProjects) {
                     ForEach(recent) { item in
                         Label(item.name, systemImage: item.id == model.project?.id ? "film.fill" : "film").lineLimit(1).help(item.name)
-                            .tag(Model.Page.project(item.id))
+                            .tag(Row.page(.overview(item.id)))
                             .contextMenu { ProjectMenu(model: model, item: item) }
+                        if let project = model.project, project.id == item.id {
+                            ForEach(project.timelines) { row($0, project) }
+                        }
                     }
                 } header: { Text(L.openProject) }
             }
         }
         .listStyle(.sidebar)
+        .onPreferenceChange(TimelineBounds.self) { bounds = $0 }
+        .simultaneousGesture(DragGesture(minimumDistance: 5, coordinateSpace: .global)
+            .updating($dropTarget) { drag, target, _ in target = dragPair(drag)?.target }
+            .onEnded { drag in
+                guard let pair = dragPair(drag) else { return }
+                model.beginMerge(into: pair.target, including: [pair.source])
+            })
         .safeAreaInset(edge: .bottom) {
             VStack(alignment: .leading, spacing: 12) {
                 if model.updateReady {
@@ -116,6 +171,37 @@ private struct Workspace: View {
                 }
                 Button(L.navSettings, systemImage: "gearshape") { model.openSettings() }.buttonStyle(.plain)
             }.padding().frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    /// A sidebar List handles native drops as insertions between rows. A merge targets the row under the pointer.
+    private func dragPair(_ drag: DragGesture.Value) -> (source: ProjectTimeline, target: ProjectTimeline)? {
+        guard model.canMerge, let source = bounds.first(where: { $0.value.contains(drag.startLocation) })?.key,
+              let target = bounds.first(where: { $0.value.contains(drag.location) })?.key, source != target else { return nil }
+        return (source, target)
+    }
+
+    private func row(_ timeline: ProjectTimeline, _ project: Project) -> some View {
+        let title = project.title(timeline)
+        return Label { Text(title).lineLimit(1) } icon: {
+            Thumbnail(path: timeline.cover).frame(width: 27, height: 18).clipShape(RoundedRectangle(cornerRadius: 3))
+        }
+        .badge(timeline.sequence().count).padding(.leading, 18).help(title).tag(Row.timeline(timeline))
+        .contentShape(Rectangle())
+        .background(dropTarget == timeline ? Color.accentColor.opacity(0.25) : .clear, in: RoundedRectangle(cornerRadius: 4))
+        .background {
+            GeometryReader { area in
+                Color.clear.preference(key: TimelineBounds.self, value: [timeline: area.frame(in: .global).insetBy(dx: -8, dy: -5)])
+            }
+        }
+        .contextMenu {
+            let group = multiple.contains(timeline) ? Array(multiple) : []
+            Button(group.count > 1 ? L.mergeTimelines + "…" : L.mergeWith) {
+                model.beginMerge(into: timeline, including: group)
+            }.disabled(!model.canMerge)
+            Divider()
+            Button(L.renameTimeline + "…") { model.renamingTimeline = timeline }
+            Button(L.deleteTimeline, role: .destructive) { model.delete(timeline) }.disabled(model.adding || !model.hasTimelines)
         }
     }
 
@@ -133,7 +219,7 @@ private struct Workspace: View {
             }
             ToolbarItem { Button(L.navNew, systemImage: "plus") { model.page = .new }.help(L.navNew) }
         }
-        if onProject {
+        if model.onProject {
             if model.saveState != .none {
                 if #available(macOS 26, *) { ToolbarItem { SaveIndicator(state: model.saveState) }.sharedBackgroundVisibility(.hidden) }
                 else { ToolbarItem { SaveIndicator(state: model.saveState) } }
@@ -145,19 +231,30 @@ private struct Workspace: View {
                     Button(L.checkForNew, systemImage: "arrow.clockwise") { Task { await model.checkForNew() } }.help(L.checkForNew).disabled(model.adding)
                 }
                 Menu(L.add, systemImage: "plus") {
-                    Button(L.addPhotos, systemImage: "photo") { model.choosePhotos(new: false) }
-                    Button(L.addFolder, systemImage: "folder") { model.chooseFolder(new: false) }
+                    if onProject {
+                        Button(L.addPhotos, systemImage: "photo") { model.choosePhotos(new: false) }
+                        Button(L.addFolder, systemImage: "folder") { model.chooseFolder(new: false) }
+                        Divider()
+                    }
+                    Button(L.newTimelinePhotos + "…", systemImage: "photo.stack") { model.chooseTimeline(folder: false) }
+                    Button(L.newTimelineFolder + "…", systemImage: "folder.badge.plus") { model.chooseTimeline(folder: true) }
                 }.help(L.add).disabled(model.adding)
                 Menu(L.moreOptions, systemImage: "ellipsis.circle") {
                     Button(L.rename, systemImage: "pencil") { model.renaming = model.project.map(ProjectSummary.init) }
                     Button(L.duplicate, systemImage: "plus.square.on.square") { model.duplicate() }.disabled(!model.canDuplicate())
                     Button(L.backup, systemImage: "archivebox") { model.backUp() }
                     Button(L.relink, systemImage: "link") { model.findMoved() }
+                    if onProject, model.hasTimelines, let timeline = model.timeline {
+                        Divider()
+                        Button(L.renameTimeline + "…", systemImage: "character.cursor.ibeam") { model.renamingTimeline = timeline }
+                        Button(L.deleteTimeline, systemImage: "trash", role: .destructive) { model.delete(timeline) }.disabled(model.adding)
+                    }
                 }.help(L.moreOptions)
             }
+        }
+        if onProject {
             ToolbarItem {
-                Button(action: model.export) { Label(L.export, systemImage: "square.and.arrow.up").labelStyle(.titleAndIcon) }
-                    .primaryAction().disabled(!model.canExport)
+                ExportButton().disabled(!model.canExport)
             }
             ToolbarItem {
                 Button(L.toggleOptions, systemImage: "sidebar.trailing") { model.showsOptions.toggle(); model.objectWillChange.send() }.help(L.toggleOptions)
@@ -235,9 +332,9 @@ struct NoticeBar: View {
             Image(systemName: look.icon).foregroundStyle(look.color).accessibilityHidden(true)
             Text(message.text).lineLimit(3).textSelection(.enabled).help(message.text)
             Spacer(minLength: 8)
-            if let video = message.video {
-                Button(L.playVideo) { NSWorkspace.shared.open(video) }
-                Button(L.showInFolder) { NSWorkspace.shared.activateFileViewerSelecting([video]) }
+            if let file = message.exported {
+                if file.pathExtension.lowercased() == "mp4" { Button(L.playVideo) { NSWorkspace.shared.open(file) } }
+                Button(L.showInFolder) { NSWorkspace.shared.activateFileViewerSelecting([file]) }
             }
             if message.offersRelink { Button(L.relink, action: model.findMoved) }
             Button { model.message = nil } label: { Image(systemName: "xmark") }.buttonStyle(.borderless).help(L.close).accessibilityLabel(L.close)
@@ -245,6 +342,90 @@ struct NoticeBar: View {
         .padding(.horizontal, 14).padding(.vertical, 9)
         .background(look.color.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
         .padding(.horizontal, 16).padding(.top, 10)
+    }
+}
+
+/// A menu in the toolbar cannot be blue, so this is a button that opens one.
+private struct ExportButton: View {
+    @State private var anchor = NSView()
+
+    var body: some View {
+        Button {
+            let menu = NSMenu(), view = anchor
+            (NSApp.delegate as? Application)?.addExports(to: menu)
+            DispatchQueue.main.async { menu.popUp(positioning: nil, at: NSPoint(x: 0, y: view.isFlipped ? view.bounds.maxY + 6 : -6), in: view) }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "square.and.arrow.up")
+                Text(L.export)
+                Image(systemName: "chevron.down").font(.caption2.weight(.bold)).accessibilityHidden(true)
+            }
+        }
+        .primaryAction()
+        .background(Anchor(view: anchor))
+    }
+
+    private struct Anchor: NSViewRepresentable {
+        let view: NSView
+        func makeNSView(context: Context) -> NSView { view }
+        func updateNSView(_ view: NSView, context: Context) {}
+    }
+}
+
+/// Asks whether all photos go in one timeline, or the app looks for photos that look alike.
+private struct ModeSheet: View {
+    @ObservedObject var model: Model
+    let new: NewTimelines
+    @State private var automatic: Bool
+    @State private var minimum: Int
+
+    init(model: Model, new: NewTimelines) {
+        (self.model, self.new) = (model, new)
+        _automatic = State(initialValue: model.app.findSimilar)
+        _minimum = State(initialValue: model.app.minimumSimilar)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(L.modeTitle).font(.title3.bold())
+            choice(false, L.modeManual, L.modeManualText, "hand.tap")
+            choice(true, L.modeAutomatic, L.modeAutomaticText, "wand.and.stars")
+            // Only there when it has an effect.
+            if automatic {
+                LabeledContent {
+                    TextField(L.minimumSimilar, value: Binding(get: { minimum }, set: { minimum = min(max($0, Grouping.minimums.lowerBound), Grouping.minimums.upperBound) }), format: .number)
+                        .labelsHidden().multilineTextAlignment(.trailing).frame(width: 56)
+                    Stepper(L.minimumSimilar, value: $minimum, in: Grouping.minimums).labelsHidden()
+                } label: {
+                    Text(L.minimumSimilar)
+                    Text(L.minimumSimilarHelp).font(.callout).foregroundStyle(.secondary)
+                }.padding(.horizontal, 4)
+            }
+            HStack {
+                Spacer()
+                Button(L.cancel, role: .cancel) { model.choosing = nil }.keyboardShortcut(.cancelAction)
+                Button(L.continueText) { model.start(new, minimum: automatic ? minimum : nil) }.keyboardShortcut(.defaultAction)
+            }.padding(.top, 4)
+        }.padding(20).frame(width: 460)
+    }
+
+    private func choice(_ value: Bool, _ title: String, _ detail: String, _ icon: String) -> some View {
+        let chosen = automatic == value
+        return Button { automatic = value } label: {
+            HStack(spacing: 14) {
+                Image(systemName: icon).font(.title2).foregroundStyle(chosen ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary)).frame(width: 30)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.headline)
+                    Text(detail).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: chosen ? "checkmark.circle.fill" : "circle").font(.title3).foregroundStyle(chosen ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))
+            }
+            .padding(12).contentShape(Rectangle())
+            .background(chosen ? AnyShapeStyle(Color.accentColor.opacity(0.1)) : AnyShapeStyle(.quaternary.opacity(0.5)), in: RoundedRectangle(cornerRadius: 12))
+            .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(chosen ? AnyShapeStyle(.tint) : AnyShapeStyle(.clear), lineWidth: 1.5) }
+        }
+        .buttonStyle(.plain).accessibilityLabel("\(title). \(detail)").accessibilityAddTraits(chosen ? .isSelected : [])
     }
 }
 
@@ -366,7 +547,8 @@ private struct ProjectsPage: View {
     }
 
     private func detail(_ item: ProjectSummary) -> String {
-        let count = L.format(L.projectCount, item.selected, item.total)
+        let photos = L.format(L.projectCount, item.selected, item.total)
+        let count = item.timelines > 1 ? "\(L.format(L.timelineCount, item.timelines)) · \(photos)" : photos
         guard let from = item.from, let to = item.to else { return count }
         return "\(count) · \(L.day(from)) – \(L.day(to))"
     }

@@ -120,8 +120,8 @@ struct VersionBrowser: View {
     @State private var task: Task<Void, Never>?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(L.earlierVersions).font(.title2.weight(.semibold))
+        VStack(alignment: .leading, spacing: 14) {
+            Text(L.earlierVersions).font(.title2.bold())
             if let current = versions.first(where: { $0.id == selection }) {
                 Picker(L.earlierVersions, selection: $selection) {
                     ForEach(versions) { item in
@@ -143,7 +143,7 @@ struct VersionBrowser: View {
                 Button(L.close) { task?.cancel(); dismiss() }.keyboardShortcut(.cancelAction)
             }
         }
-        .padding(22).frame(width: 520, height: 420)
+        .padding(22).frame(width: 520, height: 440)
         .task {
             defer { loading = false }
             do {

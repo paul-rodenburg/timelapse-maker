@@ -112,7 +112,7 @@ public class UndoTests
         await Photo(one, "c.png", 3);
         await Photo(two, "d.png", 4);
         var found = await p.CheckForNewAsync();
-        h.Rewrite(s => s.With(found.Added, p.Batch));
+        h.Rewrite(s => s.With(found.Placed));
         h.Refresh(ProjectState.Capture(p));
         Assert.Equal("a b c d", Names(p));
 

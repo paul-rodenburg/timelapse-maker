@@ -15,7 +15,7 @@ public static class ProjectBackup
     private const string ProjectEntry = "project.json", PhotoFolder = "photos/", ReferenceFolder = "References";
     private const int BufferSize = 1 << 20;
 
-    /// <summary>Measures a backup with all photos and one with only those in the timelapse. Photos are not compressed further, so this is close.</summary>
+    /// <summary>Measures a backup with all photos and one with only those in the timelines. Photos are not compressed further, so this is close.</summary>
     public static async Task<(BackupSize All, BackupSize Selected)> MeasureAsync(Project project)
     {
         List<string> all = Paths(CopyFor(project, onlySelected: false)), selected = Paths(CopyFor(project, onlySelected: true));
@@ -32,7 +32,7 @@ public static class ProjectBackup
             return (Total(all), Total(selected));
         });
 
-        static List<string> Paths(Project p) => p.Images.Concat(p.References).Select(i => i.Path).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        static List<string> Paths(Project p) => p.Items.Select(i => i.Path).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
     }
 
     /// <summary>A copy, so that the open project can change in the meantime without affecting the backup.</summary>
@@ -41,18 +41,22 @@ public static class ProjectBackup
         var copy = Copy(project);
         if (!onlySelected) return copy;
         // Nothing is marked as missing in the copy, so photos that cannot be found are still counted when saving.
-        var selected = copy.Sequence().ToHashSet();
-        copy.Images.RemoveAll(i => !selected.Contains(i));
+        foreach (var timeline in copy.Timelines)
+        {
+            var selected = timeline.Sequence().ToHashSet();
+            timeline.Images.RemoveAll(i => !selected.Contains(i));
+        }
+        copy.Automatic?.Images.Clear();
         return copy;
     }
 
     /// <summary>Writes the backup. Photos that cannot be read are left out of it, and counted.</summary>
-    /// <param name="onlySelected">Leave out photos that are not in the timelapse. Reference images always come along.</param>
+    /// <param name="onlySelected">Leave out photos that are not in a timeline. Reference images always come along.</param>
     public static async Task<BackupResult> SaveAsync(Project project, string path, bool onlySelected = false,
         IProgress<(int Done, int Total)>? progress = null, CancellationToken ct = default)
     {
         var copy = CopyFor(project, onlySelected);
-        var photos = copy.Images.Concat(copy.References).GroupBy(i => i.Path, StringComparer.OrdinalIgnoreCase).ToList();
+        var photos = copy.Items.GroupBy(i => i.Path, StringComparer.OrdinalIgnoreCase).ToList();
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var missing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var temporary = $"{path}.{Guid.NewGuid():N}.partial";
@@ -79,9 +83,12 @@ public static class ProjectBackup
                     catch (Exception e) when (!File.Exists(source) && e is IOException or UnauthorizedAccessException) { missing.Add(source); }
                     progress?.Report((++done, photos.Count));
                 }
-                copy.Images.RemoveAll(i => missing.Contains(i.Path));
-                copy.References.RemoveAll(i => missing.Contains(i.Path));
-                copy.Sources.Clear(); // Folders of this computer.
+                foreach (var holder in copy.Holders)
+                {
+                    holder.Images.RemoveAll(i => missing.Contains(i.Path));
+                    holder.References.RemoveAll(i => missing.Contains(i.Path));
+                    holder.Sources.Clear(); // Folders of this computer.
+                }
                 await using var entry = zip.CreateEntry(ProjectEntry, CompressionLevel.Optimal).Open();
                 await JsonSerializer.SerializeAsync(entry, copy, CoreJson.Options, ct);
             }
@@ -92,20 +99,37 @@ public static class ProjectBackup
     }
 
     /// <summary>Puts the photos in a new folder inside the given one, and returns the project. It has not been saved.</summary>
+    /// <param name="strings">For the names of folders of timelines without a name.</param>
     /// <exception cref="InvalidDataException">The file is not a backup, or is damaged.</exception>
-    public static async Task<Project> RestoreAsync(string path, string parentFolder, IProgress<(int Done, int Total)>? progress = null, CancellationToken ct = default)
+    public static async Task<Project> RestoreAsync(string path, string parentFolder, IProgress<(int Done, int Total)>? progress = null, CancellationToken ct = default,
+        Strings? strings = null)
     {
         await using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, BufferSize, useAsync: true);
         using var zip = OpenZip(file);
         var project = await ReadProjectAsync(zip, ct);
-        var folderName = string.Concat(project.Name.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c)).Trim(' ', '.');
-        if (folderName.Length == 0) folderName = "Timelapse";
-        var folder = Path.Combine(parentFolder, UniqueName(folderName, n => Path.Exists(Path.Combine(parentFolder, n))));
+        var folder = Path.Combine(parentFolder, UniqueName(FolderName(project.Name), n => Path.Exists(Path.Combine(parentFolder, n))));
         Directory.CreateDirectory(folder);
         try
         {
-            var photos = project.Images.Concat(project.References).GroupBy(i => i.Path, StringComparer.OrdinalIgnoreCase).ToList();
-            var images = project.Images.ToHashSet();
+            // New photos in a folder are added to its timeline, so with several of them each needs its own.
+            var photos = project.Items.GroupBy(i => i.Path, StringComparer.OrdinalIgnoreCase).ToList();
+            var holders = project.Holders.ToList();
+            var names = photos.Select(p => p.Key).Append(ReferenceFolder).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var home = new Dictionary<ImageItem, string>();
+            foreach (var holder in holders)
+            {
+                var place = folder;
+                holder.Sources.Clear();
+                if (holders.Count > 1 && !holder.Found)
+                {
+                    var name = UniqueName(FolderName(project.Title(holder, strings ?? Strings.For(AppLanguage.System))), names.Contains);
+                    names.Add(name);
+                    place = Directory.CreateDirectory(Path.Combine(folder, name)).FullName;
+                    holder.Sources.Add(new(place, IsFolder: true, IncludeSubfolders: false));
+                }
+                else if (holders.Count == 1 || holder == project.Automatic?.Rest) holder.Sources.Add(new(folder, IsFolder: true, IncludeSubfolders: false));
+                foreach (var image in holder.Images) home[image] = place;
+            }
             int done = 0;
             foreach (var photo in photos)
             {
@@ -114,8 +138,8 @@ public static class ProjectBackup
                     || !ImageScanner.IsImage(photo.Key) || zip.GetEntry(PhotoFolder + photo.Key) is not { } entry)
                     throw new InvalidDataException($"Unexpected photo: {photo.Key}");
                 // Apart from the others, or the app would find it later and add it to the timelapse as a new photo.
-                bool onlyReference = !photo.Any(images.Contains);
-                var target = Path.Combine(onlyReference ? Directory.CreateDirectory(Path.Combine(folder, ReferenceFolder)).FullName : folder, photo.Key);
+                var target = Path.Combine(photo.Select(i => home.GetValueOrDefault(i)).FirstOrDefault(p => p is not null)
+                    ?? Directory.CreateDirectory(Path.Combine(folder, ReferenceFolder)).FullName, photo.Key);
                 await using (var input = entry.Open())
                 await using (var output = new FileStream(target, FileMode.CreateNew))
                     await input.CopyToAsync(output, BufferSize, ct);
@@ -125,7 +149,7 @@ public static class ProjectBackup
                 foreach (var item in photo) item.Path = target;
                 progress?.Report((++done, photos.Count));
             }
-            if (photos.Count > 0) project.Sources.Add(new(folder, IsFolder: true, IncludeSubfolders: false));
+            if (photos.Count == 0) holders.ForEach(h => h.Sources.Clear());
             return project;
         }
         catch
@@ -147,24 +171,20 @@ public static class ProjectBackup
         try
         {
             await using var stream = entry.Open();
-            var saved = await JsonSerializer.DeserializeAsync<Project>(stream, CoreJson.Options, ct);
-            if (saved?.Settings is null || saved.Images is null || saved.References is null || saved.Sources is null
-                || saved.Images.Concat(saved.References).Any(i => string.IsNullOrEmpty(i?.Path)))
-                throw new InvalidDataException("Incomplete project.");
-            // A new identity: the original may still be on this computer.
-            var project = new Project
-            {
-                Name = saved.Name ?? "", Created = saved.Created, Batch = saved.Batch,
-                Images = saved.Images, References = saved.References, Settings = saved.Settings,
-            };
-            project.Settings.Repair();
-            return project;
+            var saved = await JsonSerializer.DeserializeAsync<Project>(stream, CoreJson.Options, ct) ?? throw new InvalidDataException("Empty project.");
+            return Project.CopyOf(saved, saved.Name, saved.Created); // A new identity: the original may still be on this computer.
         }
         catch (JsonException e) { throw new InvalidDataException("Damaged project.", e); }
     }
 
     private static Project Copy(Project project) =>
         JsonSerializer.Deserialize<Project>(JsonSerializer.Serialize(project, CoreJson.Options), CoreJson.Options)!;
+
+    private static string FolderName(string name)
+    {
+        var safe = string.Concat(name.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c)).Trim(' ', '.');
+        return safe.Length == 0 ? "Timelapse" : safe;
+    }
 
     private static string UniqueName(string name, Func<string, bool> taken)
     {

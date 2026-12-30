@@ -1,5 +1,9 @@
 using System.ComponentModel;
+using Microsoft.UI.Input;
 using Microsoft.UI.Windowing;
+using Windows.ApplicationModel.DataTransfer;
+using Windows.System;
+using Windows.UI.Core;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -19,6 +23,10 @@ public sealed partial class MainWindow : Window
 {
     private readonly MainViewModel _vm;
     private bool _closing;
+    private readonly Dictionary<ProjectTimeline, NavigationViewItem> _timelineRows = [];
+    private readonly HashSet<ProjectTimeline> _selection = [];
+    private ProjectTimeline? _dragging;
+    private const string TimelineFormat = "TimelapseMaker.Timeline";
 
     public MainWindow(AppSettings settings, string? folder)
     {
@@ -46,6 +54,7 @@ public sealed partial class MainWindow : Window
         UpdateSidebar();
         _vm.App.PropertyChanged += OnAppSettingChanged;
         _vm.ProjectChanged += UpdateSidebar;
+        _vm.TimelineChanged += OnTimelineChanged;
         AppWindow.Closing += OnClosing;
         Sidebar.Loaded += OnLoaded;
 
@@ -53,7 +62,7 @@ public sealed partial class MainWindow : Window
         {
             Sidebar.Loaded -= OnLoaded;
             Sidebar.SelectedItem = NewTab;
-            if (folder is not null) StartProject([folder]);
+            if (folder is not null) _ = StartProjectAsync([folder]);
             Rollback.Healthy(); // The window is on screen, so this version works.
             if (_vm.App.AutomaticUpdates && Updater.IsInstalled) _ = Updater.CheckAsync(manual: false);
         }
@@ -89,7 +98,13 @@ public sealed partial class MainWindow : Window
 
     // ---- Navigation ----
 
-    private void OnNavigate(NavigationView sender, NavigationViewSelectionChangedEventArgs args) => ShowSelectedPage();
+    private void OnNavigate(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
+    {
+        if (args.SelectedItem is null) return;
+        _selection.Clear();
+        HighlightTimelines();
+        ShowSelectedPage();
+    }
 
     // Creating the page again is also what applies another language everywhere, including combo boxes and dates.
     private void ShowSelectedPage()
@@ -97,7 +112,8 @@ public sealed partial class MainWindow : Window
         if (IsSelected(NewTab)) Show(new NewPage(_vm, this));
         else if (IsSelected(ProjectsTab)) Show(new ProjectsPage(_vm, this));
         else if (IsSelected(SettingsTab)) Show(new SettingsPage(_vm, this));
-        else if (IsSelected(ProjectTab) && _vm.Project is not null) Show(new ProjectPage(_vm, this));
+        else if (IsSelected(ProjectTab) && _vm.Project is not null) Show(new ProjectOverview(_vm, this));
+        else if (Sidebar.SelectedItem is null && _vm.Project is not null) ShowProject();
     }
 
     private bool IsSelected(NavigationViewItem tab) => ReferenceEquals(Sidebar.SelectedItem, tab);
@@ -111,8 +127,11 @@ public sealed partial class MainWindow : Window
     /// <summary>Shows the open project, also when the page of another project is showing now.</summary>
     public void ShowProject()
     {
-        if (IsSelected(ProjectTab)) ShowSelectedPage();
-        else Sidebar.SelectedItem = ProjectTab;
+        Sidebar.SelectedItem = null;
+        _selection.Clear();
+        if (_vm.Timeline is { } current) _selection.Add(current);
+        HighlightTimelines();
+        Show(new ProjectPage(_vm, this));
     }
 
     /// <summary>Shows the settings, also when one of their own pages is showing now.</summary>
@@ -126,7 +145,16 @@ public sealed partial class MainWindow : Window
 
     private void OnInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)
     {
-        if (ReferenceEquals(args.InvokedItemContainer, UpdateTab)) _ = Updater.RestartClickedAsync();
+        if (args.InvokedItemContainer is NavigationViewItem { Tag: ProjectTimeline timeline })
+        {
+            if (InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control).HasFlag(CoreVirtualKeyStates.Down))
+            {
+                if (!_selection.Add(timeline)) _selection.Remove(timeline);
+                HighlightTimelines();
+            }
+            else OpenTimeline(timeline);
+        }
+        else if (ReferenceEquals(args.InvokedItemContainer, UpdateTab)) _ = Updater.RestartClickedAsync();
         else if (ReferenceEquals(args.InvokedItemContainer, SettingsTab)) ShowSettings(); // Back from the release notes.
     }
 
@@ -134,12 +162,29 @@ public sealed partial class MainWindow : Window
 
     public void ShowDesigner() => Show(new DesignerPage(_vm, this));
 
-    /// <summary>Starts a project with the chosen files and folders and shows it.</summary>
-    public void StartProject(IEnumerable<string> paths)
+    /// <summary>Starts a project with the chosen files and folders and shows it. First the user says how to choose the photos.</summary>
+    public async Task StartProjectAsync(IEnumerable<string> paths)
     {
         var sources = _vm.SourcesFrom(paths);
-        if (sources.Count == 0) return;
-        _ = _vm.CreateProjectAsync(sources);
+        if (sources.Count == 0 || await ModeDialog.AskAsync(Root.XamlRoot, _vm) is not { } mode) return;
+        _ = _vm.CreateProjectAsync(sources, mode.Minimum);
+        ShowProject();
+    }
+
+    /// <summary>Makes timelines of the chosen files and folders in the open project.</summary>
+    public async Task AddTimelinesAsync(IEnumerable<string> paths)
+    {
+        var project = _vm.Project;
+        var sources = _vm.SourcesFrom(paths);
+        if (sources.Count == 0 || await ModeDialog.AskAsync(Root.XamlRoot, _vm) is not { } mode || _vm.Project != project) return;
+        await _vm.AddTimelinesAsync(sources, mode.Minimum);
+    }
+
+    // The page belongs to one timeline, so another one gets a new page. The text designer finishes with the one it has.
+    private void OnTimelineChanged()
+    {
+        if (PageHost.Content is not ProjectPage) return;
+        if (IsFullScreen) IsFullScreen = false;
         ShowProject();
     }
 
@@ -163,12 +208,108 @@ public sealed partial class MainWindow : Window
         UpdateBadge.Visibility = Updater.HasUndownloaded ? Visibility.Visible : Visibility.Collapsed;
         ProjectTab.Visibility = ProjectSeparator.Visibility = _vm.Project is null ? Visibility.Collapsed : Visibility.Visible;
 
+        UpdateTimelineRows();
+
         static void SetTab(NavigationViewItem tab, string text)
         {
             tab.Content = text;
             AutomationProperties.SetName(tab, text);
             ToolTipService.SetToolTip(tab, text);
         }
+    }
+
+    public void OpenTimeline(ProjectTimeline timeline)
+    {
+        if (_vm.Project is not { } project || !project.Timelines.Contains(timeline)) return;
+        bool alreadyOpen = PageHost.Content is ProjectPage && project.Current != timeline;
+        _vm.ShowTimeline(timeline); // OnTimelineChanged replaces an open editor.
+        if (!alreadyOpen) ShowProject();
+    }
+
+    public async Task MergeAsync(ProjectTimeline destination, IEnumerable<ProjectTimeline> others)
+    {
+        if (PageHost.Content is DesignerPage) return;
+        var plan = await MergeDialog.AskAsync(Root.XamlRoot, _vm, destination, others);
+        if (plan is not null && _vm.Merge(plan) && PageHost.Content is not ProjectPage) ShowProject();
+    }
+
+    private void UpdateTimelineRows()
+    {
+        var project = _vm.Project;
+        var timelines = project?.Timelines ?? [];
+        // Keep the same rows during renames and Ctrl-clicks, including when a flyout is open.
+        if (!_timelineRows.Keys.SequenceEqual(timelines))
+        {
+            foreach (var row in _timelineRows.Values) Sidebar.MenuItems.Remove(row);
+            _timelineRows.Clear();
+            _selection.IntersectWith(timelines);
+            foreach (var timeline in timelines)
+            {
+                var row = TimelineRow(timeline);
+                _timelineRows.Add(timeline, row);
+                Sidebar.MenuItems.Add(row);
+            }
+        }
+        foreach (var (timeline, row) in _timelineRows)
+        {
+            var title = project!.Title(timeline, _vm.L);
+            row.Content = title;
+            AutomationProperties.SetName(row, title);
+            ToolTipService.SetToolTip(row, title);
+        }
+        HighlightTimelines();
+    }
+
+    private void HighlightTimelines()
+    {
+        foreach (var (timeline, row) in _timelineRows)
+        {
+            bool selected = _selection.Contains(timeline);
+            row.Icon = new FontIcon { Glyph = selected ? "\\uE73E" : "\\uE8B2", FontSize = 14 };
+            row.FontWeight = selected ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
+        }
+    }
+
+    private NavigationViewItem TimelineRow(ProjectTimeline timeline)
+    {
+        // NavigationView itself is single-select. Handle timeline selection independently of the page tabs.
+        var row = new NavigationViewItem
+        {
+            Tag = timeline, SelectsOnInvoked = false, CanDrag = true, AllowDrop = true,
+            Margin = new(12, 0, 0, 0),
+        };
+        var menu = new MenuFlyout();
+        var merge = new MenuFlyoutItem();
+        menu.Items.Add(merge);
+        menu.Opening += (_, _) =>
+        {
+            merge.Text = _selection.Contains(timeline) && _selection.Count > 1 ? _vm.L.MergeTimelines + "…" : _vm.L.MergeWith;
+            merge.IsEnabled = _vm.CanMerge && PageHost.Content is not DesignerPage;
+        };
+        merge.Click += async (_, _) => await MergeAsync(timeline, _selection.Contains(timeline) ? _selection : []);
+        row.ContextFlyout = menu;
+        row.DragStarting += (_, e) =>
+        {
+            if (!_vm.CanMerge || PageHost.Content is DesignerPage) { e.Cancel = true; return; }
+            _dragging = timeline;
+            e.Data.SetData(TimelineFormat, TimelineFormat);
+            e.AllowedOperations = DataPackageOperation.Move;
+        };
+        row.DropCompleted += (_, _) => _dragging = null;
+        row.DragOver += (_, e) =>
+        {
+            if (_dragging is null || _dragging == timeline || !e.DataView.Contains(TimelineFormat) || !_vm.CanMerge) return;
+            e.AcceptedOperation = DataPackageOperation.Move;
+            e.DragUIOverride.Caption = _vm.L.MergeTimelines;
+            e.Handled = true;
+        };
+        row.Drop += (_, e) =>
+        {
+            if (_dragging is not { } source || source == timeline || !e.DataView.Contains(TimelineFormat)) return;
+            e.Handled = true;
+            DispatcherQueue.TryEnqueue(() => _ = MergeAsync(timeline, [source]));
+        };
+        return row;
     }
 
     // ---- App settings ----

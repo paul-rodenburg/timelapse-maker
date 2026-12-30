@@ -274,6 +274,12 @@ struct TimelapseSettings: Saved, Equatable, Sendable {
         return CGSize(width: size.0, height: size.1)
     }
 
+    func with(_ codec: VideoCodec) -> TimelapseSettings {
+        var copy = self
+        copy.codec = codec
+        return copy
+    }
+
     var bitrate: Int {
         let bits = [0.06, 0.13, 0.25][quality.rawValue] * (codec == .hevc ? 0.65 : 1)
         return Int(min(max(frameSize.width * frameSize.height * Double(fps) * bits, 1_000_000), 120_000_000))
@@ -290,13 +296,18 @@ struct AppSettings: Saved, Equatable {
     var exportFolder: String?
     var askExportLocation = true
     var prereleases = false
+    /// The choice for new timelines: whether the app looks for photos that look alike, and how many make a timeline.
+    var findSimilar = false, minimumSimilar = Grouping.suggestedMinimum
     var defaults = TimelapseSettings()
 
     static let fields: [Field<Self>] = [
         Field("Language", \.language), Field("Theme", \.theme), Field("IncludeSubfolders", \.includeSubfolders), Field("CheckForNewOnOpen", \.checkForNewOnOpen),
         Field("WatchFolders", \.watchFolders), Field("ExportFolder", \.exportFolder), Field("AskExportLocation", \.askExportLocation),
-        Field("Prereleases", \.prereleases), Field("Defaults", \.defaults)
+        Field("Prereleases", \.prereleases), Field("FindSimilar", \.findSimilar), Field("MinimumSimilar", \.minimumSimilar),
+        Field("Defaults", \.defaults)
     ]
+
+    mutating func repair() { minimumSimilar = min(max(minimumSimilar, Grouping.minimums.lowerBound), Grouping.minimums.upperBound) }
 }
 
 extension TimelapseSettings {

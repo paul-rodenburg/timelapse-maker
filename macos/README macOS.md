@@ -14,7 +14,11 @@ Drop a folder or photos on the window or the Dock icon, or choose **Select folde
 - Next to the export controls you see whether everything is saved. **Undo** and **Redo** beside it work for settings, photos, reference images and the project name, and separately in the text designer. Steps last until you open another project.
 - **Duplicate** in the ⋯ menu or in the list of projects copies a project to try something else. The copy uses the same photo files.
 - A backup holds all photos or only those in the timelapse. The app shows the size of both before you choose where to save.
-- Projects and backups can be exchanged with the Windows app. After moving the photos, use **File → Find moved photos**.
+- A project with several timelines lists them in the sidebar. Add one with the + menu, and rename or delete it in the ⋯ menu.
+- Click the project name in the sidebar to change project settings or select timelines and choose **Merge timelines**.
+  You can also drag a timeline onto another, ⌘-click several and right-click to merge, or right-click one and choose
+  **Merge with…**. Expand any timeline to review its settings. Pick one to supply all settings. ⌘Z undoes the merge.
+- Projects and backups can be exchanged with the Windows app. Older versions of either app show only the first timeline. After moving the photos, use **File → Find moved photos**.
 
 | Shortcut | |
 | --- | --- |
@@ -24,7 +28,7 @@ Drop a folder or photos on the window or the Dock icon, or choose **Select folde
 | ⌘R | Check for new photos |
 | ⌘Z, ⇧⌘Z | Undo and redo |
 | F2 | Change the name of the project |
-| ⌘E | Export to MP4 |
+| ⌘E | Export to MP4 (H.264); the other formats are under **File → Export** |
 | Space, ←, → | Play or pause, previous and next image |
 | ⌘↩, ⌘[, ⌘], ⌘L | The same from anywhere, and repeat |
 | ⇧⌘F or double-click | Play in full screen, Esc exits |

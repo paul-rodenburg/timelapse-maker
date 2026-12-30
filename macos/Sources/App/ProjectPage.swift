@@ -43,7 +43,7 @@ struct ProjectPage: View {
     }
 
     private var empty: some View {
-        let missing = model.allMissing, noMatch = model.project?.images.isEmpty == false
+        let missing = model.allMissing, noMatch = model.timeline?.images.isEmpty == false
         return ContentUnavailableView {
             Label(missing ? L.allMissingTitle : noMatch ? L.noMatchTitle : L.emptyProjectTitle, systemImage: missing ? "questionmark.folder" : "photo.on.rectangle.angled")
         } description: {

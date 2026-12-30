@@ -57,8 +57,8 @@ struct History<State: Equatable> {
     }
 }
 
-/// Everything in a project that undo can bring back. What the app can work out again, like alignment, is left out.
-struct ProjectState: Equatable {
+/// Everything in a timeline that undo can bring back. What the app can work out again, like alignment, is left out.
+private struct TimelineState: Equatable {
     /// A photo with everything about it that changes when the user makes other choices.
     private struct Photo: Equatable {
         let item: ImageItem, manual: ManualChoice, locked: Bool, accepted: Bool, similarity: Double?, batch: Int
@@ -69,15 +69,15 @@ struct ProjectState: Equatable {
     private var batch: Int, photos: [Photo]
 
     /// What did not change since the previous state is shared with it, to save memory.
-    init(_ p: Project, previous: ProjectState? = nil) {
+    init(_ p: ProjectTimeline, previous: TimelineState? = nil) {
         (name, settings, sources, references, batch) = (p.name, p.settings, p.sources, p.references, p.batch)
         let photos = p.images.map(Photo.init)
         self.photos = previous?.photos == photos ? previous!.photos : photos
     }
 
-    /// Puts the project back in this state. Returns whether other photos or reference images are in use now, so that they
+    /// Puts the timeline back in this state. Returns whether other photos or reference images are in use now, so that they
     /// have to be compared again.
-    func restore(_ p: Project) -> Bool {
+    func restore(_ p: ProjectTimeline) -> Bool {
         var changed = p.references != references || p.images != photos.map(\.item)
         let present = Set(p.images)
         for photo in photos {
@@ -93,8 +93,8 @@ struct ProjectState: Equatable {
     }
 
     /// Includes photos that the app found by itself, in so far as they belong to the folders of this state.
-    func with(_ added: [ImageItem], batch: Int) -> ProjectState {
-        let mine = added.filter { i in sources.contains { Self.covers($0, i.path) } }
+    func with(_ added: [ImageItem], batch: Int, always: Bool) -> TimelineState {
+        let mine = added.filter { i in always || sources.contains { Self.covers($0, i.path) } }
         guard !mine.isEmpty else { return self }
         var new = self
         new.batch = batch
@@ -107,5 +107,59 @@ struct ProjectState: Equatable {
         let folder = source.path.hasSuffix("/") ? source.path : source.path + "/"
         guard path.hasPrefix(folder) else { return false }
         return source.includeSubfolders || !path.dropFirst(folder.count).contains("/")
+    }
+}
+
+/// Everything in a project that undo can bring back.
+struct ProjectState: Equatable {
+    private struct Part: Equatable {
+        let timeline: ProjectTimeline
+        var state: TimelineState
+    }
+
+    private let watchFolders: Bool?
+    private let name: String, current: ProjectTimeline, automatic: AutomaticSearch?, minimum: Int?
+    private var parts: [Part] // The timelines, and then the photos that are in none.
+
+    /// What did not change since the previous state is shared with it, to save memory.
+    init(_ p: Project, previous: ProjectState? = nil) {
+        watchFolders = p.watchFolders
+        (name, current, automatic, minimum) = (p.name, p.current, p.automatic, p.automatic?.minimum)
+        parts = p.holders.map { t in Part(timeline: t, state: TimelineState(t, previous: previous?.parts.first { $0.timeline == t }?.state)) }
+    }
+
+    /// Showing another timeline is not a change.
+    static func == (a: ProjectState, b: ProjectState) -> Bool { a.name == b.name && a.watchFolders == b.watchFolders && a.automatic === b.automatic && a.minimum == b.minimum && a.parts == b.parts }
+
+    /// Puts the project back in this state and shows the timeline that changed. Returns whether photos have to be compared again.
+    func restore(_ p: Project) -> Bool {
+        let now = ProjectState(p), before = p.current, timelines = parts.map(\.timeline).filter { $0 != automatic?.rest }
+        var changed = false
+        for part in parts { if part.state.restore(part.timeline) { changed = true } }
+        (p.name, p.automatic) = (name, automatic)
+        p.watchFolders = watchFolders
+        if let minimum, let automatic, minimum != automatic.minimum {
+            automatic.minimum = minimum
+            automatic.pending = true
+        }
+        if timelines != p.timelines {
+            // Bringing back a timeline shows it; otherwise the project shows what it did then, if that is still there.
+            let returned = timelines.first { !p.timelines.contains($0) }
+            p.timelines = timelines
+            p.current = returned ?? (timelines.contains(before) ? before : current)
+        } else if let part = parts.first(where: { part in part.timeline != automatic?.rest && now.parts.first { $0.timeline == part.timeline } != part }) {
+            p.current = part.timeline
+        }
+        return changed
+    }
+
+    /// Includes photos that the app found by itself, in so far as they belong to the folders of this state.
+    func with(_ placed: [(timeline: ProjectTimeline, images: [ImageItem])]) -> ProjectState {
+        var new = self
+        for (timeline, images) in placed {
+            guard let i = parts.firstIndex(where: { $0.timeline == timeline }) else { continue }
+            new.parts[i].state = parts[i].state.with(images, batch: timeline.batch, always: timeline.found)
+        }
+        return new
     }
 }

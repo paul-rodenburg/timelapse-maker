@@ -1,68 +1,129 @@
 import SwiftUI
 
-enum SettingsTab: CaseIterable {
-    case general, photos, export, storage, updates
-
-    // The sidebar separates these groups with a gap.
-    static let groups: [[SettingsTab]] = [[.general, .updates], [.photos, .export, .storage]]
+enum SettingsTab: CaseIterable, Identifiable {
+    case general, updates, photos, export, storage
+    var id: Self { self }
 
     var title: String {
         switch self {
         case .general: L.general
+        case .updates: L.updates
         case .photos: L.photosAndProjects
         case .export: L.exportTab
         case .storage: L.storage
-        case .updates: L.updates
         }
     }
 
     var icon: String {
         switch self {
         case .general: "gear"
+        case .updates: "arrow.triangle.2.circlepath"
         case .photos: "photo.stack.fill"
         case .export: "square.and.arrow.up.fill"
         case .storage: "internaldrive.fill"
-        case .updates: "arrow.triangle.2.circlepath"
         }
     }
+
+    /// The part of the square that the icon fills. Round icons can be larger than wide ones, as in System Settings.
+    var fill: Double { self == .general ? 0.75 : self == .updates ? 0.68 : 0.65 }
 
     var color: Color {
         switch self {
         case .general: .gray
-        case .photos: .indigo
+        case .updates: .blue
+        case .photos: .purple
         case .export: .orange
         case .storage: .green
-        case .updates: .blue
         }
     }
 
     var summary: String {
         switch self {
         case .general: L.generalText
+        case .updates: L.updatesText
         case .photos: L.photosText
         case .export: L.exportText
         case .storage: L.storageText
-        case .updates: L.updatesText
         }
     }
+}
 
-    /// What can be found here by searching.
-    var names: [String] {
-        switch self {
-        case .general: [L.language, L.theme]
-        case .photos: [L.includeSubfolders, L.checkOnOpen, L.watch, L.newProjectSettings]
-        case .export: [L.askExport, L.exportFolder]
-        case .storage: [L.storageLocation]
-        case .updates: [L.checkForUpdates, L.autoUpdates, L.prereleases, L.releaseNotes, L.earlierVersions]
+/// A setting that the search field can find. The title is also the ID of its row.
+struct SettingsItem: Identifiable {
+    let tab: SettingsTab, title: String
+    /// Other texts in the same row.
+    var more: [String] = []
+    var id: String { title }
+
+    static var all: [SettingsItem] {
+        [
+            .init(tab: .general, title: L.language, more: [L.languageText, "English", "Nederlands"]),
+            .init(tab: .general, title: L.theme, more: L.themes),
+            .init(tab: .updates, title: L.softwareUpdate, more: [L.checkForUpdates]),
+            .init(tab: .updates, title: L.autoUpdates, more: [L.autoUpdatesText]),
+            .init(tab: .updates, title: L.prereleases, more: [L.prereleasesText]),
+            .init(tab: .updates, title: L.releaseNotes),
+            .init(tab: .updates, title: L.earlierVersions, more: [L.earlierVersionsText, "GitHub Releases"]),
+            .init(tab: .photos, title: L.includeSubfolders, more: [L.subfoldersText]),
+            .init(tab: .photos, title: L.checkOnOpen, more: [L.checkOnOpenText]),
+            .init(tab: .photos, title: L.watch, more: [L.watchText]),
+            .init(tab: .photos, title: L.newProjectSettings, more: [L.newProjectSettingsText]),
+            .init(tab: .export, title: L.askExport, more: [L.askExportText]),
+            .init(tab: .export, title: L.exportFolder),
+            .init(tab: .storage, title: L.storageLocation)
+        ]
+    }
+
+    /// Every word has to be somewhere in the texts of the setting or in the name of its page.
+    static func find(_ text: String) -> [SettingsItem] {
+        let words = text.split(separator: " ")
+        return all.filter { item in
+            let texts = [item.title, item.tab.title] + item.more
+            return words.allSatisfy { word in texts.contains { $0.localizedStandardContains(word) } }
         }
     }
 }
 
 @MainActor
 final class SettingsNavigation: ObservableObject {
-    @Published var tab = SettingsTab.general
     @Published var notes = false
     @Published var versions = false
+    /// The search result that is pointed out on its page.
+    @Published private(set) var found: String?
+    @Published private var current = SettingsTab.general
+    @Published private var earlier: [SettingsTab] = []
+    @Published private var later: [SettingsTab] = []
+
+    /// Each new page goes into the history, like in System Settings.
+    var tab: SettingsTab {
+        get { current }
+        set {
+            found = nil
+            guard newValue != current else { return }
+            earlier.append(current)
+            later = []
+            current = newValue
+        }
+    }
+    var canGoBack: Bool { !earlier.isEmpty }
+    var canGoForward: Bool { !later.isEmpty }
+
+    func back() {
+        guard let page = earlier.popLast() else { return }
+        later.append(current)
+        (current, found) = (page, nil)
+    }
+
+    func forward() {
+        guard let page = later.popLast() else { return }
+        earlier.append(current)
+        (current, found) = (page, nil)
+    }
+
+    func show(_ item: SettingsItem) {
+        tab = item.tab
+        found = item.id
+    }
 }
 
 struct HostedSettings: View {
@@ -70,70 +131,50 @@ struct HostedSettings: View {
     @ObservedObject var model: Model
     let updates: Updates
     var body: some View {
-        SettingsView(model: model, updates: updates, navigation: navigation, tab: $navigation.tab).id(L.dutch).environment(\.locale, L.locale)
+        SettingsView(model: model, updates: updates, navigation: navigation).id(L.dutch).environment(\.locale, L.locale).environmentObject(navigation)
     }
 }
 
-/// The rounded, colored icons that System Settings uses.
+private extension View {
+    /// Lets the search scroll to this row and point it out.
+    func setting(_ title: String) -> some View { modifier(SettingRow(title: title)) }
+
+    /// macOS 14 always shows the title in the toolbar.
+    @ViewBuilder func hidesTitle(_ hidden: Bool) -> some View {
+        if #available(macOS 15, *) { toolbar(removing: hidden ? .title : nil) } else { self }
+    }
+}
+
+private struct SettingRow: ViewModifier {
+    let title: String
+    @EnvironmentObject private var navigation: SettingsNavigation
+    @State private var lit = false
+
+    func body(content: Content) -> some View {
+        content
+            .background { RoundedRectangle(cornerRadius: 8).fill(Color.accentColor.opacity(lit ? 0.3 : 0)).padding(.horizontal, -6).padding(.vertical, -4) }
+            .id(title)
+            .task(id: navigation.found) {
+                guard navigation.found == title else { return lit = false }
+                withAnimation(.easeIn(duration: 0.2)) { lit = true }
+                try? await Task.sleep(for: .seconds(1.6))
+                withAnimation(.easeOut(duration: 0.6)) { lit = false }
+            }
+    }
+}
+
 private struct SettingsIcon: View {
     let tab: SettingsTab
     var size = 20.0
-    var body: some View {
-        RoundedRectangle(cornerRadius: size * 0.25, style: .continuous).fill(tab.color.gradient)
-            .overlay {
-                RoundedRectangle(cornerRadius: size * 0.25, style: .continuous).strokeBorder(.white.opacity(0.18), lineWidth: size / 40)
-                Image(systemName: tab.icon).font(.system(size: size * 0.56, weight: .medium)).foregroundStyle(.white)
-            }
-            .frame(width: size, height: size).accessibilityHidden(true)
-    }
-}
 
-/// The small windows under Appearance in System Settings.
-private struct ThemePicker: View {
-    @Binding var theme: AppTheme
+    private var top: Color { if #available(macOS 15, *) { tab.color.mix(with: .white, by: 0.1) } else { tab.color.opacity(0.9) } }
 
     var body: some View {
-        LabeledContent {
-            HStack(spacing: 14) {
-                ForEach(AppTheme.allCases, id: \.self) { item in
-                    Button { theme = item } label: {
-                        VStack(spacing: 5) {
-                            sample(item).clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-                                .overlay { RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(.separator) }
-                                .padding(3)
-                                .overlay { if theme == item { RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(.tint, lineWidth: 3) } }
-                            Text(L.themes[item.rawValue]).font(.callout).fontWeight(theme == item ? .semibold : .regular)
-                        }
-                    }
-                    .buttonStyle(.plain).accessibilityLabel(L.themes[item.rawValue]).accessibilityAddTraits(theme == item ? .isSelected : [])
-                }
-            }
-        } label: {
-            Text(L.theme)
-            Text(L.themeText)
-        }.padding(.vertical, 4)
-    }
-
-    @ViewBuilder private func sample(_ item: AppTheme) -> some View {
-        switch item {
-        case .light: window(dark: false)
-        case .dark: window(dark: true)
-        case .system: window(dark: false).overlay { window(dark: true).mask(alignment: .trailing) { Rectangle().frame(width: 34) } }
-        }
-    }
-
-    private func window(dark: Bool) -> some View {
-        ZStack(alignment: .topLeading) {
-            LinearGradient(colors: dark ? [.indigo, .black] : [.cyan.opacity(0.6), .blue.opacity(0.7)], startPoint: .top, endPoint: .bottom)
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 2) { ForEach([Color.red, .yellow, .green], id: \.self) { Circle().fill($0).frame(width: 4, height: 4) } }
-                Capsule().fill(.tint).frame(width: 26, height: 4)
-                Capsule().fill(Color.gray.opacity(0.5)).frame(width: 36, height: 3)
-            }
-            .padding(5).frame(width: 56, height: 36, alignment: .topLeading)
-            .background(dark ? Color(white: 0.17) : .white, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
-            .offset(x: 12, y: 10)
-        }.frame(width: 68, height: 44)
+        RoundedRectangle(cornerRadius: size * 0.25, style: .continuous).fill(LinearGradient(colors: [top, tab.color], startPoint: .top, endPoint: .bottom))
+            .overlay { Image(systemName: tab.icon).resizable().fontWeight(.medium).scaledToFit().frame(width: size * tab.fill, height: size * tab.fill).foregroundStyle(.white) }
+            .frame(width: size, height: size)
+            .shadow(color: .black.opacity(0.22), radius: size * 0.03, y: size * 0.02)
+            .accessibilityHidden(true)
     }
 }
 
@@ -153,98 +194,93 @@ struct SettingsView: View {
     @ObservedObject var model: Model
     @ObservedObject var updates: Updates
     @ObservedObject var navigation: SettingsNavigation
-    @Binding var tab: SettingsTab
-    @State private var query = ""
-    @State private var visited: [SettingsTab] = []
-    @State private var next: [SettingsTab] = []
-    @State private var stepping = false
-
-    private func found(_ tab: SettingsTab) -> [String] { tab.names.filter { $0.localizedCaseInsensitiveContains(query) } }
-    private func matches(_ tab: SettingsTab) -> Bool { query.isEmpty || tab.title.localizedCaseInsensitiveContains(query) || !found(tab).isEmpty }
+    @State private var search = ""
+    @State private var scrolled = false
 
     var body: some View {
         NavigationSplitView(columnVisibility: .constant(.all)) {
-            List(selection: Binding<SettingsTab?>(get: { tab }, set: { if let value = $0 { tab = value } })) {
-                ForEach(SettingsTab.groups, id: \.self) { group in
-                    let visible = group.filter(matches)
-                    if !visible.isEmpty { Section { ForEach(visible, id: \.self) { row($0) } } }
+            sidebar
+                .searchable(text: $search, placement: .sidebar, prompt: Text(L.search))
+                .toolbar(removing: .sidebarToggle)
+                .navigationSplitViewColumnWidth(220)
+        } detail: {
+            ScrollViewReader { scroll in
+                Form {
+                    Section {
+                        VStack(spacing: 2) {
+                            SettingsIcon(tab: navigation.tab, size: 48).padding(.bottom, 10)
+                            Text(navigation.tab.title).font(.title.bold())
+                                // The toolbar takes over the title once this one is behind it.
+                                .onGeometryChange(for: Bool.self) { $0.frame(in: .global).maxY < 52 } action: { scrolled = $0 }
+                            Text(navigation.tab.summary).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                        }.frame(maxWidth: .infinity).padding(.top, 16).padding(.bottom, 10).accessibilityElement(children: .combine)
+                    }
+                    page
+                }
+                .formStyle(.grouped).id(navigation.tab)
+                .task(id: navigation.found) {
+                    guard let found = navigation.found else { return }
+                    // A new page needs a moment before it can scroll.
+                    try? await Task.sleep(for: .milliseconds(100))
+                    withAnimation { scroll.scrollTo(found, anchor: .center) }
                 }
             }
-            .searchable(text: $query, placement: .sidebar)
-            .toolbar(removing: .sidebarToggle)
-            .navigationSplitViewColumnWidth(230)
-        } detail: {
-            Form {
-                Section { header }
-                page
-            }
-            .formStyle(.grouped).id(tab)
-            .navigationTitle(tab.title)
+            .navigationTitle(navigation.tab.title)
+            .hidesTitle(!scrolled)
             .toolbar {
                 ToolbarItemGroup(placement: .navigation) {
-                    Button(L.back, systemImage: "chevron.backward") { step(from: &visited, to: &next) }.disabled(visited.isEmpty)
-                    Button(L.t("Forward", "Vooruit"), systemImage: "chevron.forward") { step(from: &next, to: &visited) }.disabled(next.isEmpty)
+                    Button(L.back, systemImage: "chevron.backward") { navigation.back() }.disabled(!navigation.canGoBack).keyboardShortcut("[").help(L.back)
+                    Button(L.forward, systemImage: "chevron.forward") { navigation.forward() }.disabled(!navigation.canGoForward).keyboardShortcut("]").help(L.forward)
                 }
             }
+            .onChange(of: navigation.tab) { scrolled = false }
         }
-        .frame(minWidth: 760, minHeight: 480)
-        .onChange(of: tab) { old, _ in
-            if !stepping { visited.append(old); next = [] }
-            stepping = false
-            // A page opened from a menu may not match the search.
-            if !matches(tab) { query = "" }
-        }
-        .onChange(of: query) { if !matches(tab), let first = SettingsTab.groups.joined().first(where: matches) { tab = first } }
+        .frame(minWidth: 700, minHeight: 480)
         .sheet(isPresented: $navigation.notes) { ReleaseNotesView(update: updates.note) }
         .sheet(isPresented: $navigation.versions) { VersionBrowser(model: model, updates: updates) }
     }
 
-    private func step(from source: inout [SettingsTab], to target: inout [SettingsTab]) {
-        guard let destination = source.popLast() else { return }
-        target.append(tab)
-        stepping = true
-        tab = destination
-    }
-
-    private func row(_ item: SettingsTab) -> some View {
-        let names = query.isEmpty ? [] : found(item).prefix(3)
-        return Label {
-            VStack(alignment: .leading, spacing: 1) {
-                Text(item.title)
-                if !names.isEmpty { Text(names.joined(separator: ", ")).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
+    @ViewBuilder private var sidebar: some View {
+        let text = search.trimmingCharacters(in: .whitespaces)
+        if text.isEmpty {
+            List(SettingsTab.allCases, selection: Binding<SettingsTab?>(get: { navigation.tab }, set: { if let value = $0 { navigation.tab = value } })) { row($0).tag($0) }
+        } else {
+            let items = SettingsItem.find(text)
+            List(selection: Binding<String?>(get: { navigation.found }, set: { id in if let item = items.first(where: { $0.id == id }) { navigation.show(item) } })) {
+                ForEach(SettingsTab.allCases.filter { tab in items.contains { $0.tab == tab } }) { tab in
+                    row(tab).selectionDisabled()
+                    ForEach(items.filter { $0.tab == tab }) { Text($0.title).lineLimit(2).padding(.leading, 28).tag($0.id) }
+                }
             }
-        } icon: { SettingsIcon(tab: item) }.tag(item)
+            .overlay { if items.isEmpty { Text(L.format(L.noResults, text)).foregroundStyle(.secondary).multilineTextAlignment(.center).padding() } }
+        }
     }
 
-    private var header: some View {
-        VStack(spacing: 6) {
-            SettingsIcon(tab: tab, size: 52)
-            Text(tab.title).font(.title2.bold())
-            Text(tab.summary).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
-        }.frame(maxWidth: .infinity).padding(.vertical, 6).accessibilityElement(children: .combine)
-    }
+    // The list doesn't always make the selected row bold when another part of the app opens a page.
+    private func row(_ tab: SettingsTab) -> some View { Label { Text(tab.title).fontWeight(navigation.tab == tab ? .semibold : .regular) } icon: { SettingsIcon(tab: tab) } }
 
     private func toggle(_ title: String, _ detail: String, _ value: Binding<Bool>) -> some View {
         Toggle(isOn: value) {
             Text(title)
             Text(detail)
-        }
+        }.setting(title)
     }
 
     @ViewBuilder private var page: some View {
-        switch tab {
+        switch navigation.tab {
         case .general:
             Section {
                 Picker(selection: $model.app.language) {
                     Text(L.systemLanguage).tag(AppLanguage.system)
+                    Divider()
                     Text(verbatim: "English").tag(AppLanguage.english)
                     Text(verbatim: "Nederlands").tag(AppLanguage.dutch)
                 } label: {
                     Text(L.language)
                     Text(L.languageText)
-                }
+                }.setting(L.language)
+                Picker(L.theme, selection: $model.app.theme) { ForEach(AppTheme.allCases, id: \.self) { Text(L.themes[$0.rawValue]).tag($0) } }.setting(L.theme)
             }
-            Section { ThemePicker(theme: $model.app.theme) }
         case .photos:
             Section {
                 toggle(L.includeSubfolders, L.subfoldersText, $model.app.includeSubfolders)
@@ -257,7 +293,7 @@ struct SettingsView: View {
                 } label: {
                     Text(L.newProjectSettings)
                     Text(L.newProjectSettingsText)
-                }
+                }.setting(L.newProjectSettings)
             }
         case .export:
             Section {
@@ -268,7 +304,7 @@ struct SettingsView: View {
                 } label: {
                     Text(L.exportFolder)
                     Text(model.app.exportFolder ?? L.exportFolderDefault).textSelection(.enabled)
-                }
+                }.setting(L.exportFolder)
             }
         case .storage:
             Section {
@@ -280,7 +316,7 @@ struct SettingsView: View {
                 } label: {
                     Text(L.storageLocation)
                     Text(model.store.root.path(percentEncoded: false)).textSelection(.enabled)
-                }
+                }.setting(L.storageLocation)
             }
         case .updates: updatePage
         }
@@ -296,63 +332,57 @@ struct SettingsView: View {
     @ViewBuilder private var updatePage: some View {
         Section {
             LabeledContent {
-                Button(updates.button) { updates.advance() }.primaryAction().disabled(updates.working || model.isWorking)
+                if updates.cancellable { Button(L.cancel) { updates.cancel() } } else { Button(updates.button) { updates.advance() }.disabled(updates.working || model.isWorking) }
             } label: {
                 Text(verbatim: "\(AppData.name) \(VersionNote.current)")
                 Text(updates.status)
-            }
-            if updates.working {
-                ProgressView(value: updates.fraction).progressViewStyle(.linear)
-                if updates.cancellable { Button(L.cancel) { updates.cancel() } }
-            }
-        }
-        Section {
+            }.setting(L.softwareUpdate)
+            if updates.working { ProgressView(value: updates.fraction).progressViewStyle(.linear) }
             toggle(L.autoUpdates, L.autoUpdatesText, Binding(get: { updates.automatic }, set: updates.setAutomatic)).disabled(!updates.supportsInstallation)
             toggle(L.prereleases, L.prereleasesText, $model.app.prereleases).disabled(updates.working)
         }
+        if let note = updates.note {
+            Section(L.releaseNotes) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(L.format(L.version, note.version)).font(.title3.bold())
+                    NotesText(markdown: note.markdown)
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 4)
+            }
+        }
         Section {
-            LabeledContent(L.releaseNotes) { Button(L.viewReleaseNotes) { navigation.notes = true } }
+            LabeledContent(L.releaseNotes) { Button(L.viewNotes) { navigation.notes = true } }.setting(L.releaseNotes)
             LabeledContent {
                 Button(L.chooseVersion) { navigation.versions = true }.disabled(model.isWorking || updates.working)
             } label: {
                 Text(L.earlierVersions)
                 Text(L.earlierVersionsText)
-            }
-            Link(L.sourceCode, destination: Updates.project)
+            }.setting(L.earlierVersions)
             Link("GitHub Releases", destination: Updates.releases)
+            Link(L.sourceCode, destination: Updates.project)
         }
     }
 }
 
 struct ReleaseNotesView: View {
     @Environment(\.dismiss) private var dismiss
-    @State private var selected: String
-    let update: VersionNote?, history: [VersionNote]
+    @State private var selection: String
+    private let update: VersionNote?, all: [VersionNote]
 
     init(update: VersionNote?) {
-        self.update = update
         var history = VersionNote.history()
         if !history.contains(where: { $0.version == VersionNote.current }) { history.insert(VersionNote(version: VersionNote.current, markdown: ""), at: 0) }
-        self.history = history
-        _selected = State(initialValue: update?.version ?? VersionNote.current)
-    }
-
-    private var notes: [VersionNote] {
-        guard let update else { return history }
-        return [update] + history.filter { $0.version != update.version }
+        self.update = update
+        all = (update.map { [$0] } ?? []) + history.filter { $0.version != update?.version }
+        _selection = State(initialValue: update?.version ?? VersionNote.current)
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 15) {
-            Text(L.releaseNotes).font(.title2.weight(.semibold))
-            Picker(L.format(L.version, ""), selection: $selected) { ForEach(notes) { Text(L.format(L.version, $0.version)).tag($0.version) } }.labelsHidden()
-            ScrollView { NotesText(markdown: notes.first { $0.version == selected }?.markdown ?? "") }.id(selected)
-            HStack {
-                Spacer()
-                Button(L.done) { dismiss() }.keyboardShortcut(.defaultAction)
-            }
+        VStack(alignment: .leading, spacing: 14) {
+            Picker(L.versionTitle, selection: $selection) { ForEach(all) { Text($0.version + ($0.version == update?.version ? " (\(L.available))" : "")).tag($0.version) } }.fixedSize()
+            ScrollView { NotesText(markdown: all.first { $0.version == selection }?.markdown ?? "") }.id(selection)
+            HStack { Spacer(); Button(L.done) { dismiss() }.keyboardShortcut(.defaultAction) }
         }
-        .padding(22).frame(width: 520, height: 428)
+        .padding(22).frame(width: 500, height: 440)
     }
 }
 
@@ -362,7 +392,7 @@ struct NotesText: View {
 
     var body: some View {
         if markdown.isEmpty { Text(L.noReleaseNotes).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading) } else {
-            VStack(alignment: .leading, spacing: 5) {
+            VStack(alignment: .leading, spacing: 7) {
                 ForEach(Array(paragraphs.enumerated()), id: \.offset) { line($1) }
             }.frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
         }
@@ -379,13 +409,13 @@ struct NotesText: View {
 
     @ViewBuilder private func line(_ line: String) -> some View {
         if line.hasPrefix("#") {
-            Text(inline(String(line.drop { $0 == "#" || $0 == " " }))).font(.headline).padding(.top, 5)
+            Text(inline(String(line.drop { $0 == "#" || $0 == " " }))).font(.headline).padding(.top, 6)
         } else if line.hasPrefix("- ") || line.hasPrefix("* ") {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text("•")
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("•").foregroundStyle(.secondary)
                 Text(inline(String(line.dropFirst(2))))
             }
-        } else if line.isEmpty { Spacer().frame(height: 4) } else { Text(inline(line)) }
+        } else if line.isEmpty { EmptyView() } else { Text(inline(line)) }
     }
 
     private func inline(_ line: String) -> AttributedString {

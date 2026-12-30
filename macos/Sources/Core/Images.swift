@@ -74,6 +74,19 @@ enum ImageLoader {
         }
     }
 
+    /// The size of the upright photo, without decoding it when possible.
+    static func size(_ path: String) throws -> CGSize {
+        if isRaw(path) {
+            var size: CGSize?
+            _ = try decode(path) { size = CGSize(width: $0, height: $1); return 0.05 }
+            if let size { return size }
+        }
+        guard let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let w = properties[kCGImagePropertyPixelWidth] as? Double, let h = properties[kCGImagePropertyPixelHeight] as? Double, w > 0, h > 0 else { throw AppError("Unreadable: \(path)") }
+        return (properties[kCGImagePropertyOrientation] as? Int ?? 1) >= 5 ? CGSize(width: h, height: w) : CGSize(width: w, height: h)
+    }
+
     static func isRaw(_ path: String) -> Bool { (path as NSString).pathExtension.lowercased() == "dng" }
 
     /// Loads a photo for drawing, not much larger than needed for the given frame. Nil when unreadable.

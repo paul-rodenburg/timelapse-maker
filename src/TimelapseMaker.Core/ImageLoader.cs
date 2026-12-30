@@ -58,6 +58,28 @@ public static class ImageLoader
         return BundledCodec.Decode(path, scaleFor);
     }
 
+    /// <summary>The size of the upright photo, without decoding it when possible.</summary>
+    public static async Task<(int Width, int Height)> SizeAsync(string path)
+    {
+        if (!RawImage.IsRaw(path))
+        {
+            try
+            {
+                using var stream = OpenRead(path);
+                var decoder = await BitmapDecoder.CreateAsync(stream);
+                return ((int)decoder.OrientedPixelWidth, (int)decoder.OrientedPixelHeight);
+            }
+            catch (Exception) when (BundledCodec.Supports(path)) { } // The extension for this format may not be installed.
+        }
+        var size = (Width: 0, Height: 0);
+        await DecodeAsync(path, (w, h) =>
+        {
+            size = ((int)w, (int)h);
+            return 0.05;
+        });
+        return size;
+    }
+
     private static async Task<DecodedImage> DecodeWithWindowsAsync(string path, Func<double, double, double> scaleFor)
     {
         using var stream = OpenRead(path);

@@ -3,7 +3,14 @@ import Foundation
 /// Every text in the app, in English and Dutch. Both are needed for each text, so a translation cannot be forgotten.
 /// Arrays follow the order of the matching enum. Texts only the Mac app has are in MacStrings.swift.
 enum L {
-    static var export: String { t("Export to MP4", "Exporteren naar MP4") }
+    static var export: String { t("Export", "Exporteren") }
+    static var exportVideos: String { t("Video", "Video") }
+    static var exportProjects: String { t("Project files for video editors", "Projectbestanden voor videobewerking") }
+    static var exportPremiere: String { t("Premiere Pro, DaVinci Resolve (XML)", "Premiere Pro, DaVinci Resolve (XML)") }
+    static var exportFinalCut: String { t("Final Cut Pro, DaVinci Resolve (FCPXML)", "Final Cut Pro, DaVinci Resolve (FCPXML)") }
+    static var exportingProject: String { t("Exporting project file", "Projectbestand exporteren") }
+    static var exportProjectDone: String { t("The project file has been saved. It uses your photos from their present folder. Date text, the progress bar, auto-align and the background are not included.", "Het projectbestand is opgeslagen. Het gebruikt je foto's uit hun huidige map. Datumtekst, de voortgangsbalk, automatisch uitlijnen en de achtergrond zitten er niet in.") }
+    static var exportProjectFailed: String { t("The project file could not be exported.", "Het projectbestand kan niet worden geëxporteerd.") }
     static var language: String { t("Language", "Taal") }
     static var noMatchTitle: String { t("No images match", "Geen passende afbeeldingen") }
     static var noMatchText: String { t("Lower the similarity threshold or widen the date range.", "Verlaag de gelijkenisdrempel of kies een ruimere periode.") }
@@ -66,7 +73,6 @@ enum L {
     static var framesPerSecond: String { t("{0} frames per second", "{0} beelden per seconde") }
     static var quality: String { t("Quality", "Kwaliteit") }
     static var qualities: [String] { t(["Small file", "Normal", "High"], ["Klein bestand", "Normaal", "Hoog"]) }
-    static var codec: String { t("Compression", "Compressie") }
     static var codecs: [String] { t(["H.264 (plays everywhere)", "H.265 / HEVC (smaller file)"], ["H.264 (speelt overal af)", "H.265 / HEVC (kleiner bestand)"]) }
     static var estimatedSize: String { t("At most about {0} MB", "Hooguit ongeveer {0} MB") }
     static var statusCount: String { t("{0} of {1} images · {2}", "{0} van {1} afbeeldingen · {2}") }
@@ -122,6 +128,39 @@ enum L {
     static var noPhotos: String { t("No photos were found. If they are in subfolders, turn on subfolders in the settings.", "Er zijn geen foto's gevonden. Staan ze in submappen? Zet submappen dan aan bij de instellingen.") }
     static var noNewPhotos: String { t("There are no new photos.", "Er zijn geen nieuwe foto's.") }
     static var addedPhotos: String { t("New photos: {0}. Added to the timelapse: {1}.", "Nieuwe foto's: {0}. Toegevoegd aan de timelapse: {1}.") }
+
+    // Several timelines in a project
+    static var timelineNumber: String { t("Timeline {0}", "Tijdlijn {0}") }
+    static var timelineCount: String { t("{0} timelines", "{0} tijdlijnen") }
+    static var timeline: String { t("Timeline", "Tijdlijn") }
+    static var newTimelinePhotos: String { t("New timeline from photos", "Nieuwe tijdlijn met foto's") }
+    static var newTimelineFolder: String { t("New timeline from folder", "Nieuwe tijdlijn met map") }
+    static var renameTimeline: String { t("Rename timeline", "Naam van tijdlijn wijzigen") }
+    static var merge: String { t("Merge", "Samenvoegen") }
+    static var mergeTimelines: String { t("Merge timelines", "Tijdlijnen samenvoegen") }
+    static var mergeWith: String { t("Merge with…", "Samenvoegen met…") }
+    static var mergeHelp: String { t("Select two or more timelines to replace with one. Expand a timeline to review its settings. You can undo the merge.", "Kies minstens twee tijdlijnen om samen te voegen. Klap een tijdlijn open om de instellingen te bekijken. Je kunt het samenvoegen ongedaan maken.") }
+    static var mergeSettings: String { t("Copy all settings from", "Alle instellingen overnemen van") }
+    static var mergeName: String { t("Merged timeline name", "Naam van de samengevoegde tijdlijn") }
+    static var mergeAlignment: String { t("Auto-align", "Automatisch uitlijnen") }
+    static var mergePlayback: String { t("Playback and transitions", "Afspelen en overgangen") }
+    static var projectSettings: String { t("Project settings", "Projectinstellingen") }
+    static var timelines: String { t("Timelines", "Tijdlijnen") }
+    static var watchOptions: [String] { t(["Use app setting", "On", "Off"], ["Appinstelling gebruiken", "Aan", "Uit"]) }
+    static var deleteTimeline: String { t("Delete timeline", "Tijdlijn verwijderen") }
+    static var modeTitle: String { t("How do you want to choose the photos?", "Hoe wil je de foto's kiezen?") }
+    static var continueText: String { t("Continue", "Doorgaan") }
+    static var modeManual: String { t("Manual", "Handmatig") }
+    static var modeManualText: String { t("Puts all photos in one timeline. You choose what to keep.", "Zet alle foto's in één tijdlijn. Je kiest zelf wat erin blijft.") }
+    static var modeAutomatic: String { t("Automatic", "Automatisch") }
+    static var modeAutomaticText: String { t("Finds photos that look alike and makes a timeline for each set.", "Zoekt foto's die op elkaar lijken en maakt voor elke groep een tijdlijn.") }
+    static var minimumSimilar: String { t("Similar photos needed for a timeline", "Aantal gelijkende foto's voor een tijdlijn") }
+    static var minimumSimilarHelp: String { t("Smaller sets are left out.", "Kleinere groepen worden weggelaten.") }
+    static var findingSimilar: String { t("Looking for similar photos… {0} of {1}", "Gelijkende foto's zoeken… {0} van {1}") }
+    static var timelinesFound: String { t("New timelines: {0}. Photos that are in no timeline: {1}.", "Nieuwe tijdlijnen: {0}. Foto's die in geen tijdlijn zitten: {1}.") }
+    static var noneSimilar: String { t("There is no set of at least {0} photos that look alike, so all photos are in one timeline.", "Er is geen groep van minstens {0} foto's die op elkaar lijken. Daarom staan alle foto's in één tijdlijn.") }
+    static var noneSimilarAdded: String { t("There is no set of at least {0} photos that look alike, so no timeline was added.", "Er is geen groep van minstens {0} foto's die op elkaar lijken. Daarom is er geen tijdlijn toegevoegd.") }
+
     static var folderUnavailable: String { t("These folders could not be read: {0}", "Deze mappen konden niet worden gelezen: {0}") }
     static var missingPhotos: String { t("Photos that cannot be found right now: {0}", "Foto's die nu niet te vinden zijn: {0}") }
     static var allMissingTitle: String { t("The photos cannot be found", "De foto's zijn niet te vinden") }
@@ -254,8 +293,8 @@ enum L {
     static var relinkNothing: String { t("No photos are missing.", "Er ontbreken geen foto's.") }
     static var watch: String { t("Add new photos automatically", "Nieuwe foto's automatisch toevoegen") }
     static var watchText: String { t("Watches the folders of the open project and adds new photos as soon as they appear.", "Houdt de mappen van het geopende project in de gaten en voegt nieuwe foto's toe zodra ze verschijnen.") }
-    static var askExport: String { t("Always ask where to export", "Altijd vragen waar de video moet komen") }
-    static var askExportText: String { t("When off, videos go straight to the export folder. Existing videos are never replaced.", "Als dit uit staat, gaan video's direct naar de exportmap. Bestaande video's worden nooit vervangen.") }
+    static var askExport: String { t("Always ask where to export", "Altijd vragen waar de export moet komen") }
+    static var askExportText: String { t("When off, exports go straight to the export folder. Existing files are never replaced.", "Als dit uit staat, gaan exports direct naar de exportmap. Bestaande bestanden worden nooit vervangen.") }
     static var updates: String { t("Updates", "Updates") }
     static var viewReleaseNotes: String { t("View release notes", "Versieopmerkingen bekijken") }
     static var checkForUpdates: String { t("Check for updates", "Zoeken naar updates") }

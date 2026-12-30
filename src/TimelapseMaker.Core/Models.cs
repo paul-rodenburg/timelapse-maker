@@ -82,6 +82,13 @@ public sealed class ImageItem
 
     [JsonIgnore] public string Name => System.IO.Path.GetFileName(Path);
 
+    internal ImageItem ForMerge()
+    {
+        var copy = (ImageItem)MemberwiseClone();
+        (copy.AlignChecked, copy.Pose) = (false, null);
+        return copy;
+    }
+
     public (DateTime Date, DateOrigin Origin) GetDate(DateSource source)
     {
         // Copying a file resets its creation time but keeps the modified time, so the older one is

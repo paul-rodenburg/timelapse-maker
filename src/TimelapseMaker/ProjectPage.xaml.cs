@@ -33,7 +33,7 @@ public sealed partial class ProjectPage : UserControl, IPage
     {
         _startIndex = vm.CurrentIndex;
         Vm = vm;
-        Settings = vm.Project!.Settings;
+        Settings = vm.Timeline!.Settings;
         L = vm.L;
         _window = window;
         Language = LanguageTag;
@@ -52,6 +52,7 @@ public sealed partial class ProjectPage : UserControl, IPage
 
         ViewBar.SelectedItem = InView;
         FillChoices();
+        FillExportMenu();
         UpdateFullScreenButton();
         Loaded += OnLoaded;
     }
@@ -92,6 +93,7 @@ public sealed partial class ProjectPage : UserControl, IPage
         Vm.References.CollectionChanged -= OnReferencesChanged;
         Settings.PropertyChanged -= OnSettingChanged;
         Bindings.StopTracking();
+        if (_cursorHidden) ShowCursor(true);
         _thresholdDelay.Stop();
         _hideControls.Stop();
         _player.Dispose();
@@ -120,7 +122,6 @@ public sealed partial class ProjectPage : UserControl, IPage
         Fill(ResolutionBox, ["720p (HD)", "1080p (Full HD)", "1440p (QHD)", "2160p (4K)"], () => (int)s.Resolution, i => s.Resolution = (Resolution)i);
         Fill(FrameRateBox, new[] { 24, 25, 30, 60 }.Select(n => L.Format(L.FramesPerSecond, n)), () => (int)s.FrameRate, i => s.FrameRate = (FrameRate)i);
         Fill(QualityBox, L.Qualities, () => (int)s.Quality, i => s.Quality = (VideoQuality)i);
-        Fill(CodecBox, L.Codecs, () => (int)s.Codec, i => s.Codec = (VideoCodec)i);
 
         Fill(AlignEdgesBox, L.AlignEdgeChoices, () => (int)s.AlignEdges, i => s.AlignEdges = (AlignEdges)i);
         Fill(ProgressLookBox, L.ProgressLooks, () => (int)s.ProgressLook, i => s.ProgressLook = (ProgressLook)i);
@@ -240,7 +241,7 @@ public sealed partial class ProjectPage : UserControl, IPage
         ClearDatesButton.Visibility = Show(s.FromDate is not null || s.ToDate is not null);
         ClearManualButton.Visibility = Show(Vm.ManualCount > 0);
         ClearManualButton.Content = L.Format(L.UndoManual, Vm.ManualCount);
-        int locked = Vm.Project?.LockedCount ?? 0;
+        int locked = Vm.Timeline?.LockedCount ?? 0;
         LockedPanel.Visibility = Show(locked > 0);
         LockedText.Text = L.Format(L.Locked, locked);
         ReferenceList.Visibility = ReferenceOptions.Visibility = Show(Vm.References.Count > 0);
@@ -259,11 +260,12 @@ public sealed partial class ProjectPage : UserControl, IPage
         BackgroundBox.Visibility = Show(s.FitMode == FitMode.Fit || (s.AutoAlign && s.AlignEdges == AlignEdges.Background));
         DesignButton.IsEnabled = Vm.Sequence.Count > 0;
 
-        double megabytes = s.Bitrate / 8.0 * _player.Duration / 1_000_000;
+        // For H.264; H.265 stays below it.
+        double megabytes = s.BitrateFor(VideoCodec.H264) / 8.0 * _player.Duration / 1_000_000;
         SizeText.Visibility = Show(_player.Duration > 0);
         SizeText.Text = L.Format(L.EstimatedSize, Math.Max(1, Math.Ceiling(megabytes)).ToString("N0", L.Culture));
-        StatusText.Text = Vm.Project is not { Images.Count: > 0 } project ? ""
-            : L.Format(L.StatusCount, Vm.Sequence.Count.ToString("N0", L.Culture), project.Images.Count.ToString("N0", L.Culture), Clock(_player.Duration));
+        StatusText.Text = Vm.Timeline is not { Images.Count: > 0 } timeline ? ""
+            : L.Format(L.StatusCount, Vm.Sequence.Count.ToString("N0", L.Culture), timeline.Images.Count.ToString("N0", L.Culture), Clock(_player.Duration));
     }
 
     private void OnNumberChanged(NumberBox sender, NumberBoxValueChangedEventArgs args)
@@ -290,7 +292,8 @@ public sealed partial class ProjectPage : UserControl, IPage
         BusyBar.IsIndeterminate = Vm.BusyProgress == 0;
         BusyBar.Value = Vm.BusyProgress;
         CheckButton.IsEnabled = AddButton.IsEnabled = !Vm.IsAdding;
-        DuplicateItem.IsEnabled = !Vm.IsAdding && Vm.Project is { Images.Count: > 0 }; // Without photos it is not saved.
+        DuplicateItem.IsEnabled = !Vm.IsAdding && Vm.Project is { IsEmpty: false }; // Without photos it is not saved.
+        DeleteTimelineItem.IsEnabled = !Vm.IsAdding;
         (UndoButton.IsEnabled, RedoButton.IsEnabled) = (Vm.CanUndo, Vm.CanRedo);
         Saved.Show(Vm.SaveState, L);
         ReanalyzeButton.IsEnabled = Vm.BusyText is null;
@@ -303,7 +306,7 @@ public sealed partial class ProjectPage : UserControl, IPage
         _player.SetSequence(Vm.Sequence);
         InView.Text = L.Format(L.InTimelapse, Vm.Sequence.Count);
         OutView.Text = L.Format(L.LeftOut, Vm.LeftOut.Count);
-        CheckButton.Visibility = Vm.Project?.Sources.Any(s => s.IsFolder) == true ? Visibility.Visible : Visibility.Collapsed;
+        CheckButton.Visibility = Vm.Project?.AllSources.Any(s => s.IsFolder) == true ? Visibility.Visible : Visibility.Collapsed;
         ShowPhotos();
         Transport.IsHitTestVisible = Vm.Sequence.Count > 0;
         Transport.Opacity = Vm.Sequence.Count > 0 ? 1 : 0.4;
@@ -323,10 +326,10 @@ public sealed partial class ProjectPage : UserControl, IPage
     /// <summary>Fills the filmstrip with the photos in the timelapse or the ones that were left out.</summary>
     private void ShowPhotos()
     {
-        var project = Vm.Project;
+        var timeline = Vm.Timeline;
         _updating = true;
         Filmstrip.ItemsSource = (ShowsLeftOut ? Vm.LeftOut : Vm.Sequence)
-            .Select(i => new FrameItem(i, L, Settings.DateSource, project?.IsNew(i) == true)).ToList();
+            .Select(i => new FrameItem(i, L, Settings.DateSource, timeline?.IsNew(i) == true)).ToList();
         _updating = false;
         var action = ShowsLeftOut ? L.Include : L.Exclude;
         ManualButton.Content = ManualItem.Text = action;
@@ -342,7 +345,7 @@ public sealed partial class ProjectPage : UserControl, IPage
 
     private void UpdateEmptyState()
     {
-        bool noMatch = Vm.Project is { Images.Count: > 0 };
+        bool noMatch = Vm.Timeline is { Images.Count: > 0 };
         EmptyState.Visibility = Vm.Sequence.Count == 0 && Vm.BusyText is null ? Visibility.Visible : Visibility.Collapsed;
         bool missing = AllMissing;
         EmptyTitle.Text = missing ? L.AllMissingTitle : noMatch ? L.NoMatchTitle : L.EmptyProjectTitle;
@@ -351,7 +354,7 @@ public sealed partial class ProjectPage : UserControl, IPage
         EmptyButton.Visibility = noMatch && !missing ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    private bool AllMissing => Vm.Project is { Images.Count: > 0 } project && project.Images.TrueForAll(i => i.Missing);
+    private bool AllMissing => Vm.Timeline is { Images.Count: > 0 } timeline && timeline.Images.TrueForAll(i => i.Missing);
 
     private void OnEmptyButton(object sender, RoutedEventArgs e)
     {
@@ -361,7 +364,46 @@ public sealed partial class ProjectPage : UserControl, IPage
 
     private void OnReferencesChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e) => UpdateOptions();
 
-    private void OnProjectChanged() => NameText.Text = Vm.Project?.Name ?? "";
+    private void OnProjectChanged()
+    {
+        NameText.Text = Vm.Project?.Name ?? "";
+        var several = Vm.HasTimelines ? Visibility.Visible : Visibility.Collapsed;
+        TimelineBox.Visibility = TimelineSeparator.Visibility = RenameTimelineItem.Visibility = DeleteTimelineItem.Visibility = several;
+        if (Vm.Project is not { } project) return;
+        _updating = true;
+        TimelineBox.ItemsSource = project.Timelines.ConvertAll(t => project.Title(t, L));
+        TimelineBox.SelectedIndex = project.Timelines.IndexOf(project.Current);
+        _updating = false;
+    }
+
+    // ---- Timelines ----
+
+    private void OnTimelineSelected(object sender, SelectionChangedEventArgs e)
+    {
+        if (_updating || Vm.Project is not { } project || TimelineBox.SelectedIndex is not (>= 0 and var i) || i >= project.Timelines.Count) return;
+        var timeline = project.Timelines[i];
+        // This page makes way for another one, which has to wait until the list has closed.
+        DispatcherQueue.TryEnqueue(() => { if (Vm.Project == project) Vm.ShowTimeline(timeline); });
+    }
+
+    private async void OnNewTimelineFolder(object sender, RoutedEventArgs e)
+    {
+        if (await Pickers.FolderAsync(_window.AppWindow.Id) is { } folder) await _window.AddTimelinesAsync([folder]);
+    }
+
+    private async void OnNewTimelinePhotos(object sender, RoutedEventArgs e) =>
+        await _window.AddTimelinesAsync(await Pickers.ImagesAsync(_window.AppWindow.Id));
+
+    private async void OnRenameTimeline(object sender, RoutedEventArgs e)
+    {
+        if (Vm.Project is not { } project) return;
+        var timeline = project.Current;
+        _renaming = true;
+        try { if (await RenameDialog.AskAsync(XamlRoot, L, project.Title(timeline, L), isTimeline: true) is { } name) Vm.RenameTimeline(timeline, name); }
+        finally { _renaming = false; }
+    }
+
+    private void OnDeleteTimeline(object sender, RoutedEventArgs e) => Vm.DeleteTimeline(Vm.Timeline!);
 
     private void ShowMessage()
     {
@@ -370,7 +412,8 @@ public sealed partial class ProjectPage : UserControl, IPage
             MessageBar.IsOpen = false;
             return;
         }
-        VideoActions.Visibility = message.Video is null ? Visibility.Collapsed : Visibility.Visible;
+        VideoActions.Visibility = message.Exported is null ? Visibility.Collapsed : Visibility.Visible;
+        PlayVideoButton.Visibility = IsVideoFile(message.Exported) ? Visibility.Visible : Visibility.Collapsed;
         RelinkButton.Visibility = message.OffersRelink ? Visibility.Visible : Visibility.Collapsed;
         MessageBar.Severity = message.Kind switch
         {
@@ -425,7 +468,7 @@ public sealed partial class ProjectPage : UserControl, IPage
     {
         var project = Vm.Project!;
         await project.RefreshMissingAsync();
-        if (!project.Images.Concat(project.References).Any(i => i.Missing)) Vm.Message = new(MessageKind.Info, L.RelinkNothing);
+        if (!project.Items.Any(i => i.Missing)) Vm.Message = new(MessageKind.Info, L.RelinkNothing);
         else if (await Pickers.FolderAsync(_window.AppWindow.Id) is { } folder) await Vm.RelinkAsync(folder);
     }
 
@@ -646,31 +689,53 @@ public sealed partial class ProjectPage : UserControl, IPage
 
     // ---- Export ----
 
-    /// <summary>Asks for a file, or makes up a new name in the export folder when the user prefers that.</summary>
-    private async Task<string?> ChooseExportPathAsync()
+    private void FillExportMenu()
     {
-        var name = BackupActions.SafeFileName(Vm.Project!.Name);
+        void Header(string text) => ExportMenu.Items.Add(new MenuFlyoutItem { Text = text, IsEnabled = false, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
+        void Item(string text, ExportFormat format)
+        {
+            var item = new MenuFlyoutItem { Text = text };
+            item.Click += (_, _) => _ = ExportAsync(format);
+            ExportMenu.Items.Add(item);
+        }
+        Header(L.ExportVideos);
+        Item(L.Codecs[0], ExportFormat.H264);
+        Item(L.Codecs[1], ExportFormat.Hevc);
+        ExportMenu.Items.Add(new MenuFlyoutSeparator());
+        Header(L.ExportProjects);
+        Item(L.ExportPremiere, ExportFormat.Premiere);
+        Item(L.ExportFinalCut, ExportFormat.FinalCut);
+    }
+
+    private static bool IsVideoFile(string? path) => string.Equals(Path.GetExtension(path), ".mp4", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Asks for a file, or makes up a new name in the export folder when the user prefers that.</summary>
+    private async Task<string?> ChooseExportPathAsync(ExportFormat format)
+    {
+        var project = Vm.Project!;
+        var extension = format.Extension();
+        var name = BackupActions.SafeFileName(Vm.HasTimelines ? $"{project.Name} - {project.Title(project.Current, L)}" : project.Name);
         var folder = Vm.App.ExportFolder ?? Environment.GetFolderPath(Environment.SpecialFolder.MyVideos);
         if (!Vm.App.AskExportLocation && Directory.Exists(folder))
         {
-            var path = Path.Combine(folder, name + ".mp4");
-            for (int n = 2; File.Exists(path); n++) path = Path.Combine(folder, $"{name} ({n}).mp4");
+            var path = Path.Combine(folder, name + extension);
+            for (int n = 2; File.Exists(path); n++) path = Path.Combine(folder, $"{name} ({n}){extension}");
             return path;
         }
         var picker = new FileSavePicker(_window.AppWindow.Id)
         {
             SuggestedStartLocation = PickerLocationId.VideosLibrary,
             SuggestedFileName = name,
-            DefaultFileExtension = ".mp4",
+            DefaultFileExtension = extension,
         };
         if (Directory.Exists(Vm.App.ExportFolder)) picker.SuggestedFolder = Vm.App.ExportFolder;
-        picker.FileTypeChoices.Add(L.VideoFile, new List<string> { ".mp4" });
+        picker.FileTypeChoices.Add(format.IsVideo() ? L.VideoFile : L.ProjectFile, new List<string> { extension });
         return (await picker.PickSaveFileAsync())?.Path;
     }
 
-    private async void OnExport(object sender, RoutedEventArgs e)
+    private async Task ExportAsync(ExportFormat format)
     {
-        if (await ChooseExportPathAsync() is not { } path) return;
+        if (await ChooseExportPathAsync(format) is not { } path) return;
 
         _player.Pause();
         Vm.Message = null;
@@ -680,7 +745,7 @@ public sealed partial class ProjectPage : UserControl, IPage
         {
             XamlRoot = XamlRoot,
             RequestedTheme = ActualTheme,
-            Title = L.Exporting,
+            Title = format.IsVideo() ? L.Exporting : L.ExportingProject,
             Content = new StackPanel { Spacing = 12, Children = { bar, text } },
             CloseButtonText = L.Cancel,
         };
@@ -696,7 +761,7 @@ public sealed partial class ProjectPage : UserControl, IPage
                 text.Text += " · " + L.Format(L.TimeLeft, Clock(Math.Max(1, clock.Elapsed.TotalSeconds * (1 - p) / p)));
         });
 
-        var export = Vm.ExportAsync(path, progress);
+        var export = Vm.ExportAsync(path, format, progress);
         bool finished = false;
         dialog.Closing += (_, args) =>
         {
@@ -709,12 +774,13 @@ public sealed partial class ProjectPage : UserControl, IPage
         try
         {
             int skipped = await export;
-            var message = skipped == 0 ? L.ExportDone : $"{L.ExportDone} {L.Format(L.ExportSkipped, skipped)}";
+            var done = format.IsVideo() ? L.ExportDone : L.ExportProjectDone;
+            var message = skipped == 0 ? done : $"{done} {L.Format(L.ExportSkipped, skipped)}";
             Vm.Message = new(MessageKind.Success, $"{message} {path}", path);
         }
         catch (OperationCanceledException) { Vm.Message = new(MessageKind.Info, L.ExportCancelled); }
         catch (EncoderUnavailableException) { Vm.Message = new(MessageKind.Error, L.EncoderMissing); }
-        catch (Exception ex) { Vm.Message = new(MessageKind.Error, $"{L.ExportFailed} {ex.Message}"); }
+        catch (Exception ex) { Vm.Message = new(MessageKind.Error, $"{(format.IsVideo() ? L.ExportFailed : L.ExportProjectFailed)} {ex.Message}"); }
         finished = true;
         dialog.Hide();
         await showing;
@@ -722,11 +788,11 @@ public sealed partial class ProjectPage : UserControl, IPage
 
     private void OnPlayVideo(object sender, RoutedEventArgs e)
     {
-        if (File.Exists(Vm.Message?.Video)) Process.Start(new ProcessStartInfo(Vm.Message.Video) { UseShellExecute = true });
+        if (File.Exists(Vm.Message?.Exported)) Process.Start(new ProcessStartInfo(Vm.Message.Exported) { UseShellExecute = true });
     }
 
     private void OnShowVideo(object sender, RoutedEventArgs e)
     {
-        if (Vm.Message?.Video is { } video) ShowInExplorer(video);
+        if (Vm.Message?.Exported is { } path) ShowInExplorer(path);
     }
 }

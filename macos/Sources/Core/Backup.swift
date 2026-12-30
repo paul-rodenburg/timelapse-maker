@@ -11,16 +11,16 @@ enum ProjectBackup {
     static let fileExtension = "timelapse"
     private static let projectEntry = "project.json", photoFolder = "photos/", referenceFolder = "References"
 
-    /// Measures a backup with all photos and one with only those in the timelapse. Photos are not compressed further, so this is close.
+    /// Measures a backup with all photos and one with only those in the timelines. Photos are not compressed further, so this is close.
     @MainActor
     static func measure(_ project: Project) async throws -> (all: Size, selected: Size) {
         let data = try Json.data(project)
         return try await background {
             let all = try copy(data, onlySelected: false), selected = try copy(data, onlySelected: true)
             var sizes: [String: Int64] = [:]
-            for item in all.images + all.references where sizes[item.path] == nil { sizes[item.path] = ImageScanner.fileInfo(item.path)?.size }
+            for item in all.items where sizes[item.path] == nil { sizes[item.path] = ImageScanner.fileInfo(item.path)?.size }
             func total(_ p: Project) -> Size {
-                let found = Set((p.images + p.references).map(\.path)).compactMap { sizes[$0] }
+                let found = Set(p.items.map(\.path)).compactMap { sizes[$0] }
                 return Size(photos: found.count, bytes: found.reduce(0, +))
             }
             return (total(all), total(selected))
@@ -32,13 +32,16 @@ enum ProjectBackup {
         let copy = try JSONDecoder().decode(Project.self, from: data)
         if onlySelected {
             // Nothing is marked as missing in the copy, so photos that cannot be found are still counted when saving.
-            let selected = Set(copy.sequence())
-            copy.images.removeAll { !selected.contains($0) }
+            for timeline in copy.timelines {
+                let selected = Set(timeline.sequence())
+                timeline.images.removeAll { !selected.contains($0) }
+            }
+            copy.automatic?.rest.images = []
         }
         return copy
     }
 
-    /// Writes the backup. Photos that cannot be read are left out of it, and counted. Photos that are not in the timelapse
+    /// Writes the backup. Photos that cannot be read are left out of it, and counted. Photos that are not in a timeline
     /// can be left out; reference images always come along.
     @MainActor
     static func save(_ project: Project, to target: URL, onlySelected: Bool = false, progress: Progress? = nil, token: Token = Token()) async throws -> Result {
@@ -47,7 +50,7 @@ enum ProjectBackup {
     }
 
     private static func write(_ copy: Project, to target: URL, progress: Progress?, token: Token) throws -> Result {
-        let photos = grouped(copy.images + copy.references)
+        let photos = grouped(copy.items)
         var names = Set<String>(), missing = Set<String>()
         let temporary = target.deletingLastPathComponent().appending(path: "\(target.lastPathComponent).\(UUID().uuidString).partial")
         defer { try? FileManager.default.removeItem(at: temporary) }
@@ -68,9 +71,11 @@ enum ProjectBackup {
             }
             progress?(done + 1, photos.count)
         }
-        copy.images.removeAll { missing.contains($0.path) }
-        copy.references.removeAll { missing.contains($0.path) }
-        copy.sources = [] // Folders of this computer.
+        for holder in copy.holders {
+            holder.images.removeAll { missing.contains($0.path) }
+            holder.references.removeAll { missing.contains($0.path) }
+            holder.sources = [] // Folders of this computer.
+        }
         try zip.add(projectEntry, compressing: Json.data(copy))
         try zip.finish()
         try token.check()
@@ -96,7 +101,8 @@ enum ProjectBackup {
         let zip: ZipReader, project: Project
         do {
             zip = try ZipReader(backup)
-            project = Project(restoring: try JSONDecoder().decode(Project.self, from: zip.data(projectEntry)))
+            let saved = try JSONDecoder().decode(Project.self, from: zip.data(projectEntry))
+            project = Project(copying: saved, created: saved.created) // The original may still be on this computer.
         } catch is ZipReader.Damaged { throw Invalid() } catch is DecodingError { throw Invalid() }
 
         let files = FileManager.default
@@ -104,16 +110,31 @@ enum ProjectBackup {
         let folder = parent.appending(path: name, directoryHint: .isDirectory)
         try files.createDirectory(at: folder, withIntermediateDirectories: false)
         do {
-            let photos = grouped(project.images + project.references), images = Set(project.images)
+            // New photos in a folder are added to its timeline, so with several of them each needs its own.
+            var home: [ImageItem: URL] = [:], names = Set([referenceFolder.lowercased()] + project.items.map { $0.path.lowercased() })
+            for holder in project.holders {
+                var place = folder
+                holder.sources = []
+                if project.holders.count > 1 && !holder.found && holder !== project.automatic?.rest {
+                    let name = uniqueName(windowsName(project.title(holder))) { names.contains($0.lowercased()) }
+                    names.insert(name.lowercased())
+                    place = folder.appending(path: name, directoryHint: .isDirectory)
+                    holder.sources = [PhotoSource(path: place.path, isFolder: true, includeSubfolders: false)]
+                    try files.createDirectory(at: place, withIntermediateDirectories: true)
+                } else if holder === project.automatic?.rest || project.holders.count == 1 {
+                    holder.sources = [PhotoSource(path: folder.path, isFolder: true, includeSubfolders: false)]
+                }
+                for image in holder.images { home[image] = place }
+            }
+            let photos = grouped(project.items)
             for (done, same) in photos.enumerated() {
                 // The names come from a file that anyone can make, so none may lead outside the folder.
                 let photo = same[0], name = photo.path
                 guard !name.contains(where: { "/\\:\0".contains($0) }), !name.hasPrefix("."), ImageScanner.isImage(name) || name.lowercased().hasSuffix(".jxr"),
                       zip.contains(photoFolder + name) else { throw Invalid() }
                 // Apart from the others, or the app would find it later and add it to the timelapse as a new photo.
-                var place = folder
-                if !same.contains(where: images.contains) {
-                    place = folder.appending(path: referenceFolder, directoryHint: .isDirectory)
+                var place = folder.appending(path: referenceFolder, directoryHint: .isDirectory)
+                if let first = same.lazy.compactMap({ home[$0] }).first { place = first } else {
                     try files.createDirectory(at: place, withIntermediateDirectories: true)
                 }
                 let target = place.appending(path: name, directoryHint: .notDirectory)
@@ -128,7 +149,7 @@ enum ProjectBackup {
                 for item in same { item.path = target.path }
                 progress?(done + 1, photos.count)
             }
-            if !photos.isEmpty { project.sources = [PhotoSource(path: folder.path, isFolder: true, includeSubfolders: false)] }
+            if photos.isEmpty { for holder in project.holders { holder.sources = [] } }
             return project
         } catch {
             try? files.removeItem(at: folder) // Made above, so it holds only what this restore put there.

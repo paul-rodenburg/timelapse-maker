@@ -11,7 +11,8 @@ public sealed class ProjectRow(ProjectSummary summary, Strings L)
     public Guid Id { get; } = summary.Id;
     public string Name { get; } = summary.Name;
     public FrameItem Cover { get; } = new(new ImageItem { Path = summary.Cover ?? "" }, L, DateSource.Auto);
-    public string Detail { get; } = L.Format(L.ProjectCount, summary.Selected, summary.Total)
+    public string Detail { get; } = (summary.Timelines > 1 ? L.Format(L.TimelineCount, summary.Timelines) + " · " : "")
+        + L.Format(L.ProjectCount, summary.Selected, summary.Total)
         + (summary is { From: { } from, To: { } to } ? $" · {from.ToString("d MMM yyyy", L.Culture)} – {to.ToString("d MMM yyyy", L.Culture)}" : "");
     public string Used { get; } = L.Format(L.LastOpened, summary.Modified.ToString("g", L.Culture));
     public string MoreText { get; } = L.MoreActions;
@@ -159,15 +160,15 @@ public sealed partial class ProjectsPage : UserControl, IPage
 internal static class RenameDialog
 {
     /// <summary>Asks for a name; returns null when cancelled or empty.</summary>
-    public static async Task<string?> AskAsync(XamlRoot root, Strings L, string name)
+    public static async Task<string?> AskAsync(XamlRoot root, Strings L, string name, bool isTimeline = false)
     {
-        var box = new TextBox { Header = L.ProjectName, Text = name, MaxLength = 100 };
+        var box = new TextBox { Header = isTimeline ? L.Timeline : L.ProjectName, Text = name, MaxLength = 100 };
         box.Loaded += (_, _) => { box.Focus(FocusState.Programmatic); box.SelectAll(); };
         var dialog = new ContentDialog
         {
             XamlRoot = root,
             RequestedTheme = ((FrameworkElement)root.Content).ActualTheme,
-            Title = L.Rename,
+            Title = isTimeline ? L.RenameTimeline : L.Rename,
             Content = box,
             PrimaryButtonText = L.Save,
             CloseButtonText = L.Cancel,

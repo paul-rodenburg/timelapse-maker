@@ -1,0 +1,66 @@
+<UserControl x:Class="TimelapseMaker.ProjectOverview"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:TimelapseMaker">
+    <Grid Padding="22,16" RowSpacing="12" RowDefinitions="Auto,Auto,Auto,Auto,*" PreviewKeyDown="OnKey">
+        <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="10">
+            <TextBlock x:Name="TitleText" Style="{StaticResource TitleTextBlockStyle}" TextTrimming="CharacterEllipsis" />
+            <local:SaveIndicator x:Name="Saved" Grid.Column="1" VerticalAlignment="Center" />
+            <Button x:Name="UndoButton" Grid.Column="2" Click="OnUndo" ToolTipService.ToolTip="{x:Bind L.Undo}" AutomationProperties.Name="{x:Bind L.Undo}">
+                <FontIcon Glyph="&#xE7A7;" FontSize="16" />
+            </Button>
+            <Button x:Name="RedoButton" Grid.Column="3" Click="OnRedo" ToolTipService.ToolTip="{x:Bind L.Redo}" AutomationProperties.Name="{x:Bind L.Redo}">
+                <FontIcon Glyph="&#xE7A6;" FontSize="16" />
+            </Button>
+        </Grid>
+        <TextBlock x:Name="Status" Grid.Row="1" Style="{StaticResource Secondary}" />
+        <Expander Grid.Row="2" Header="{x:Bind L.ProjectSettings}" Style="{StaticResource SettingSection}" IsExpanded="True">
+            <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,Auto" RowSpacing="10" ColumnSpacing="12">
+                <TextBlock Text="{x:Bind L.ProjectName}" VerticalAlignment="Center" />
+                <Button Grid.Column="1" Content="{x:Bind L.Rename}" Click="OnRename" HorizontalAlignment="Right" />
+                <TextBlock Grid.Row="1" Text="{x:Bind L.Watch}" VerticalAlignment="Center" />
+                <ComboBox Grid.Row="1" Grid.Column="1" x:Name="Watch" AutomationProperties.Name="{x:Bind L.Watch}"
+                          HorizontalAlignment="Right" SelectionChanged="OnWatch" />
+                <TextBlock Grid.Row="2" x:Name="MinimumLabel" Text="{x:Bind L.MinimumSimilar}" VerticalAlignment="Center" />
+                <NumberBox Grid.Row="2" Grid.Column="1" x:Name="Minimum" SpinButtonPlacementMode="Inline" Width="150"
+                           HorizontalAlignment="Right" AutomationProperties.Name="{x:Bind L.MinimumSimilar}"
+                           ToolTipService.ToolTip="{x:Bind L.MinimumSimilarHelp}" ValueChanged="OnMinimum" />
+            </Grid>
+        </Expander>
+        <Grid Grid.Row="3" ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="8">
+            <TextBlock Text="{x:Bind L.Timelines}" Style="{StaticResource SubtitleTextBlockStyle}" VerticalAlignment="Center" />
+            <Button Grid.Column="1" x:Name="ScanButton" Content="{x:Bind L.CheckForNew}" Click="OnScan" />
+            <DropDownButton Grid.Column="2" x:Name="AddButton" Content="{x:Bind L.Add}">
+                <DropDownButton.Flyout>
+                    <MenuFlyout>
+                        <MenuFlyoutItem Text="{x:Bind L.NewTimelinePhotos}" Click="OnPhotos" />
+                        <MenuFlyoutItem Text="{x:Bind L.NewTimelineFolder}" Click="OnFolder" />
+                    </MenuFlyout>
+                </DropDownButton.Flyout>
+            </DropDownButton>
+            <Button Grid.Column="3" x:Name="MergeButton" Content="{x:Bind L.MergeTimelines}" Click="OnMerge" Style="{StaticResource AccentButtonStyle}" />
+        </Grid>
+        <ListView Grid.Row="4" x:Name="Rows" SelectionMode="Multiple" AutomationProperties.Name="{x:Bind L.Timelines}">
+            <ListView.ItemContainerStyle>
+                <Style TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
+                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                    <Setter Property="Padding" Value="8,6" />
+                </Style>
+            </ListView.ItemContainerStyle>
+            <ListView.ItemTemplate>
+                <DataTemplate x:DataType="local:TimelineRow">
+                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="16" AutomationProperties.Name="{x:Bind Name}">
+                        <Grid Width="88" Height="52" CornerRadius="6" Background="{ThemeResource SubtleFillColorSecondaryBrush}">
+                            <Image Source="{x:Bind Cover.Thumbnail, Mode=OneWay}" Stretch="UniformToFill" />
+                        </Grid>
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="3">
+                            <TextBlock Text="{x:Bind Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Text="{x:Bind Detail}" Style="{StaticResource Secondary}" />
+                        </StackPanel>
+                        <Button Grid.Column="2" Content="{x:Bind OpenText}" Tag="{x:Bind}" Click="OnOpen" />
+                    </Grid>
+                </DataTemplate>
+            </ListView.ItemTemplate>
+        </ListView>
+    </Grid>
+</UserControl>
